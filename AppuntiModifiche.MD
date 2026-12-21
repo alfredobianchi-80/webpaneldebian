@@ -116,8 +116,8 @@
 
 ## 2.1 SITI WEB
 
-	- [*] Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
-	- [*] Modifiche ad interfaccia per modifiche a "root" e "pacchetti necessari"
+	- [FATTO]  Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
+	- [FATTO]  Modifiche ad interfaccia per modifiche a "root" e "pacchetti necessari"
 	
 
 ## 2.2 FTP
@@ -146,9 +146,17 @@
 
 ## 2.6 Nuove implementazioni
 ### 2.6.1  Nuove voci di menu
-- Aggiungere una nuova voce al menu "di SISTEMA" in cui mostrare
-	- Sezione "Database di sistema"
+- Aggiungere una nuova voce al menu "SISTEMA" in cui mostrare
+	- [FATTO] sezione "comandi di sistema"
+		- Mettere tasto per lanciare aggiornamento del pannello (lancia script "install-panel.sh")
+		
+	- [FATTO] Sezione "Database di sistema"
 		- elenco dei database di sistema con riportato dimensione e numero tabelle
+	- [FATTO] Sezione "Sito Web"
+		- elencare la lista di eventuali moduli php/apache mancanti necessari per i siti
+			- elencarli tabellati, riportando anche i siti che lo richiedano
+			- prevedere campo in cui poter lanciare il comando per l'installazione di uno o più dei pacchetti
+	
 	- Altre sezioni saranno definite ed aggiunte successivamente
 
 
