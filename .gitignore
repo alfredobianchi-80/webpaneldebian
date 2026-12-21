@@ -6,3 +6,5 @@ desktop.ini
 # Configurazione reale del server e segreti: mai nel repository
 source/config/server.conf
 .server-setup-secrets
+# Zip di aggiornamento: si ricreano dal commit
+updates/

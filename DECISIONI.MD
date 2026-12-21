@@ -22,6 +22,7 @@ Sul PC (`D:\claude-Code-WorkDir\linux-server-setup\`):
 | `Documentazione\` | guide `.docx` e presentazione |
 | `AppuntiModifiche.MD` | appunti dell'utente (non va modificato da Claude) |
 | `DECISIONI.MD` | questo file |
+| `updates\` | zip di aggiornamento, uno per versione (`server-setup-<versione>.zip`) |
 
 Sul server:
 
@@ -171,6 +172,15 @@ caricamento dei file è attivo solo dalla 0.9.0.
   e file di segreti.
 - Fine riga sempre LF (`.gitattributes`), perché script e pannello girano su Linux.
 - Per vedere la storia: `git log --oneline` nella cartella del progetto.
+
+### Zip di aggiornamento
+
+- A **ogni nuova versione** si crea lo zip di aggiornamento in `updates\server-setup-<versione>.zip`
+  (cartella principale del progetto), da caricare in Sistema → «Aggiornamento da file zip».
+- Si crea dopo il commit, dal contenuto di `source` nel commit:
+  `git archive --format=zip --prefix=source/ -o updates/server-setup-<versione>.zip HEAD:source`.
+  Così contiene solo file versionati: mai `config/server.conf`, segreti o file temporanei.
+- La cartella `updates\` è esclusa da git (`.gitignore`): gli zip si possono sempre ricreare dal commit.
 
 ## 9. Test
 
