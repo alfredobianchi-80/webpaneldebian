@@ -130,18 +130,29 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 2. Dal pannello: Sistema → «Aggiorna pannello». In alternativa: `sudo bash panel/install-panel.sh`.
 3. Se sono cambiati gli script di installazione di un servizio, rilancia lo script relativo (es. `04-ftp-server.sh`).
 
-## 8. Test
+## 8. Versionamento con git
+
+- Repository git **locale** nella cartella principale del progetto sul PC (`D:\claude-Code-WorkDir\linux-server-setup`),
+  ramo `main`. **Nessun remote e nessun push** verso server esterni: solo commit locali.
+- Un commit per ogni modifica completata, con messaggio in italiano che riporta la versione del pannello.
+- Nel repository: `source\`, `Documentazione\`, `DECISIONI.MD`, `AppuntiModifiche.MD` (salvato così com'è).
+  Esclusi (`.gitignore`): file temporanei di Word (`~$*`), `source/config/server.conf` (configurazione reale)
+  e file di segreti.
+- Fine riga sempre LF (`.gitattributes`), perché script e pannello girano su Linux.
+- Per vedere la storia: `git log --oneline` nella cartella del progetto.
+
+## 9. Test
 
 - Ogni modifica è provata in container Debian 13 e Debian 12 con systemd, sia da riga di comando sia
   attraverso il pannello (script di prova automatici), più screenshot del pannello.
 
-## 9. Non ancora incluso
+## 10. Non ancora incluso
 
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
 - Avviso all'utente quando la casella di posta si avvicina alla quota
 
-## 10. Registro delle modifiche recenti
+## 11. Registro delle modifiche recenti
 
 | Versione | Modifiche |
 |----------|-----------|
@@ -150,3 +161,4 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 | 0.5.0 | radice del sito, spazio su disco, utente FTP alla creazione del sito, disattivazione FTP manuale |
 | 0.6.0 | nuovo sito: controllo campi, dati conservati, scelta dominio; colonna Database; moduli richiesti |
 | 0.7.0 | voce Sistema: aggiornamento pannello, database di sistema, moduli mancanti e pacchetti |
+| 0.7.0 | (nessuna modifica al codice) creato DECISIONI.MD; avviato il repository git locale |
