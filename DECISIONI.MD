@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.0**
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.1**
 
 ---
 
@@ -75,7 +75,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → **0.9.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → **0.9.1**.
 
 ## 6. Decisioni per area
 
@@ -195,3 +195,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.7.0 | (nessuna modifica al codice) creato DECISIONI.MD; avviato il repository git locale |
 | 0.8.0 | posta: POP3, protocolli per dominio e casella, risponditore automatico con periodi e regole per mittente |
 | 0.9.0 | Sistema: aggiornamento da file zip con riepilogo, copia di sicurezza e rilancio degli script cambiati |
+| 0.9.1 | Sistema: aggiornamento del pannello, da file zip e ultima operazione riuniti in «Comandi di sistema»; dettagli dell'ultima operazione comprimibili (aperti se in corso o fallita) |

@@ -57,8 +57,7 @@ return [
             $job = sys_job();
             $running = $job && $job['state'] === 'running';
 
-            $cmd = '<section class="card"><h2>Comandi di sistema</h2>
-<h3>Aggiornamento del pannello</h3>
+            $cmd = '<h3>Aggiornamento del pannello</h3>
 <dl><dt>Versione installata</dt><dd>' . h($installed) . '</dd>
 <dt>Cartella di origine</dt><dd>' . (($src['source'] ?? '-') !== '-' ? '<code>' . h($src['source']) . '</code>' : '<span class="muted">non registrata</span>') . '</dd>
 <dt>Versione nella cartella</dt><dd>' . h($avail) . ($newer ? ' <span class="badge ok">più recente</span>' : '') . '</dd></dl>
@@ -67,8 +66,7 @@ viene rilanciato <code>panel/install-panel.sh</code> da quella cartella. Durante
 rispondere per qualche secondo.</p>'
                 . ($problem !== '' ? '<div class="flash warn"><strong>Aggiornamento non disponibile:</strong> ' . h($problem) . '</div>' : '')
                 . ($problem === '' && !$running ? button_form('/system/update', [], $newer ? 'Aggiorna pannello alla ' . $avail : 'Reinstalla pannello', $newer ? 'primary' : '',
-                    'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '')
-                . '</section>';
+                    'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '');
 
             // ---------------------------------------------- aggiornamento da file zip
             $sum = ['file' => [], 'step' => []];
@@ -89,7 +87,7 @@ rispondere per qualche secondo.</p>'
                         . '<code>' . h($script) . '</code> (' . h($st['name']) . ')' . ($st['changed'] ? ' <span class="badge run">cambiato</span>' : '') . '</label>';
                 }
                 $uprob = ($sum['problem'] ?? '-') !== '-' ? $sum['problem'] : '';
-                $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip: in attesa di conferma</h2>
+                $zipBox = '<div class="subsection" id="upload"><h3>Aggiornamento da file zip: in attesa di conferma</h3>
 <dl><dt>Versione nello zip</dt><dd>' . h($sum['version']) . (version_compare($sum['version'], $installed, '>') ? ' <span class="badge ok">più recente</span>' : '') . '</dd>
 <dt>Versione installata</dt><dd>' . h($installed) . '</dd>
 <dt>Caricato il</dt><dd>' . h($sum['received'] ?? '') . '</dd>
@@ -97,29 +95,32 @@ rispondere per qualche secondo.</p>'
 <details><summary>File nuovi o cambiati: ' . count($sum['file']) . '</summary><ul class="files">' . ($files ?: '<li class="muted">nessuno</li>') . '</ul></details>'
                     . ($uprob !== '' ? '<div class="flash warn"><strong>Aggiornamento non possibile:</strong> ' . h($uprob) . '</div>' : '')
                     . '<form method="post" action="/system/upload-apply" data-busy data-confirm="Applicare l\'aggiornamento? I file della cartella di origine vengono sostituiti (ne viene salvata una copia).">' . csrf_field() . '
-<h3>Script da rilanciare</h3>' . ($steps !== '' ? '<div class="stack">' . $steps . '</div>' : '<p class="muted">Nessun componente installato oltre al pannello.</p>') . '
+<h4>Script da rilanciare</h4>' . ($steps !== '' ? '<div class="stack">' . $steps . '</div>' : '<p class="muted">Nessun componente installato oltre al pannello.</p>') . '
 <p class="muted">Sono proposti gli script cambiati dei componenti installati: aggiornano configurazione e database del
 componente. Lo script 01 (SSH e firewall) non viene mai rilanciato da qui. Alla fine viene sempre aggiornato il pannello.
 Prima di copiare i file viene salvata una copia della cartella di origine in <code>/var/backups/server-setup</code>
 (ultime 10); <code>config/server.conf</code> non viene mai toccato.</p>
 <div class="buttons"><button class="btn primary"' . ($running || $uprob !== '' ? ' disabled' : '') . '>Applica aggiornamento</button></div></form>'
-                    . button_form('/system/upload-discard', [], 'Scarta lo zip', 'small', 'Scartare lo zip caricato?') . '</section>';
+                    . button_form('/system/upload-discard', [], 'Scarta lo zip', 'small', 'Scartare lo zip caricato?') . '</div>';
             } else {
-                $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip</h2>
+                $zipBox = '<div class="subsection" id="upload"><h3>Aggiornamento da file zip</h3>
 <form method="post" action="/system/upload" enctype="multipart/form-data" data-busy>' . csrf_field() . '
 <label>File zip con i file di origine <input type="file" name="zip" accept=".zip,application/zip" required></label>
 <p class="muted">Comprimi la cartella <code>source</code> (o il suo contenuto) e caricala qui, al massimo 64 MB. Lo zip viene
 controllato e scompattato in un\'area di prova: prima di applicarlo vedi la versione, i file cambiati e gli script che
 verranno rilanciati.</p>
-<button class="btn primary"' . ($running ? ' disabled' : '') . '>Carica e controlla</button></form></section>';
+<button class="btn primary"' . ($running ? ' disabled' : '') . '>Carica e controlla</button></form></div>';
             }
 
             $jobBox = '';
             if ($job) {
-                $jobBox = '<section class="card" id="job" data-running="' . ($running ? '1' : '0') . '"><h2>Ultima operazione</h2>
+                // dettagli aperti mentre l'operazione è in corso o se è fallita, chiusi altrimenti
+                $open = $running || $job['rc'] !== '0';
+                $jobBox = '<div class="subsection" id="job" data-running="' . ($running ? '1' : '0') . '"><h3>Ultima operazione</h3>
 <p><b>' . h(sys_job_label($job)) . '</b> · avviata alle ' . h(date('H:i:s', $job['start'])) . ' del ' . h(date('d/m/Y', $job['start']))
                     . ' · <span id="job-state">' . sys_job_badge($job) . '</span></p>
-<pre class="log" id="job-log">' . h($job['log'] ?: '(nessun messaggio)') . '</pre></section>
+<details class="job-details"' . ($open ? ' open' : '') . '><summary>Dettagli</summary>
+<pre class="log" id="job-log">' . h($job['log'] ?: '(nessun messaggio)') . '</pre></details></div>
 <script>
 (function () {
   var box = document.getElementById("job");
@@ -198,7 +199,7 @@ document.querySelectorAll("input[data-pkg]").forEach(function (c) {
 });
 </script></section>';
 
-            page('Sistema', $cmd . $zipBox . $jobBox . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
+            page('Sistema', '<section class="card" id="commands"><h2>Comandi di sistema</h2>' . $cmd . $zipBox . $jobBox . '</section>' . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
         },
 
         'GET /system/job' => function () {
