@@ -337,7 +337,14 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
 </dl>
 <p><a href="' . h(($ssl ? 'https://' : 'http://') . $fqdn) . '" target="_blank" rel="noopener">Apri il sito ↗</a>'
                 . ((server_info()['ftp'] ?? 'no') === 'yes'
-                    ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count(helper_rows(['ftp-user-list', $fqdn])) . ')</a>' : '') . '</p>
+                    ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count(helper_rows(['ftp-user-list', $fqdn])) . ')</a>' : '') . '</p>'
+                . ($ssl ? '<h3>Certificato HTTPS</h3>
+<form method="post" action="/sites/cert" class="cert-dl">' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
+<label class="check"><input type="checkbox" name="key" value="1"> includi la chiave privata</label>
+<button class="btn small">Scarica certificati (zip)</button></form>
+<p class="muted">Copia del certificato ' . ($mode === 'yes' ? 'Let\'s Encrypt' : 'autofirmato') . ' usato dal sito: certificato, catena completa'
+                    . ($mode === 'yes' ? ', certificati intermedi' : '') . ' e un file con scadenza e nomi coperti. La chiave privata
+va scaricata solo se serve (per esempio per usare il certificato su un altro server) e conservata in modo sicuro.</p>' : '') . '
 </section>
 <section class="card"><h2>Modifica</h2>
 <form method="post" action="/sites/update" data-busy>' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
@@ -414,6 +421,26 @@ e indica quelli mancanti. I moduli PHP sono verificati sulla versione PHP del si
             $s = sites_current();
             run_action('Riattivazione di ' . $s['FQDN'], ['site-ctl', $s['DOMAIN'], $s['HOST'], 'enable']);
             redirect('/sites/view?fqdn=' . urlencode($s['FQDN']));
+        },
+        'POST /sites/cert' => function () {
+            $s = sites_current();
+            $key = post('key') === '1';
+            $args = ['site-ctl', $s['DOMAIN'], $s['HOST'], 'cert-export'];
+            if ($key) $args[] = '--key';
+            $r = helper($args);
+            $zip = $r['ok'] ? base64_decode(trim($r['out']), true) : false;
+            $ok = is_string($zip) && str_starts_with($zip, "PK\x03\x04");
+            audit('site-ctl ' . $s['FQDN'], 'cert-export' . ($key ? ' --key' : ''), $ok);
+            if (!$ok) {
+                flash('error', 'Download dei certificati di ' . $s['FQDN'] . ': non riuscito.', trim($r['err'] . "\n" . ($r['ok'] ? '' : $r['out'])));
+                redirect('/sites/view?fqdn=' . urlencode($s['FQDN']));
+            }
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="' . $s['FQDN'] . '-certificati-' . date('Y-m-d') . '.zip"');
+            header('Content-Length: ' . strlen($zip));
+            header('Cache-Control: no-store');
+            echo $zip;
+            exit;
         },
         'POST /sites/disable' => function () {
             $s = sites_current();

@@ -71,6 +71,8 @@ case "$action" in
           i=$((i + 2))
         done ;;
       modules-check)  [[ $# -eq 3 ]] || fail "argomenti errati"; set -- "$@" --tsv ;;
+      cert-export)    # zip dei certificati in base64; --key aggiunge la chiave privata
+        [[ $# -eq 3 || ( $# -eq 4 && "$4" == --key ) ]] || fail "argomenti errati"; set -- "$@" --base64 ;;
       *) fail "azione non ammessa: $3" ;;
     esac
     exec bash "$SETUP_DIR/site-ctl.sh" "$@" ;;
@@ -155,6 +157,10 @@ case "$action" in
       autoreply-save)             # i dati del periodo arrivano da stdin (vedi mail-admin.sh)
                                   [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
                                   [[ $# -eq 1 || "$2" =~ ^[0-9]{1,10}$ ]] || fail "periodo non valido" ;;
+      domain-quota-alerts)        [[ $# -eq 1 || $# -eq 3 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" dominio
+                                  [[ $# -eq 1 || ( "$2" =~ ^[0-9]{1,3}$ && "$3" =~ ^[0-9]{1,3}$ ) ]] || fail "soglie non valide" ;;
+      quota-notice)               [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email ;;
+      quota-notify)               [[ $# -eq 0 ]] || fail "argomenti errati" ;;
       alias-add|alias-del)        [[ $# -eq 2 ]] || fail "argomenti errati"
                                   [[ "$1" =~ ^@ ]] && chk "$RE_DOMAIN" "${1#@}" origine || chk "$RE_EMAIL" "$1" origine
                                   chk "$RE_EMAIL" "$2" destinazione ;;

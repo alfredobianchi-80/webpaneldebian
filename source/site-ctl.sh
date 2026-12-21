@@ -16,6 +16,11 @@
 #   modules-check    verifica i moduli richiesti e indica quelli mancanti
 #                    (con --tsv: tipo, modulo, stato, suggerimento, rimedio:
 #                    pkg:<pacchetto>, phpenmod:<versione>:<modulo>, a2enmod:<modulo> o -)
+#   cert-export      copia in uno zip il certificato HTTPS usato dal sito (Let's Encrypt
+#                    o autofirmato): certificato, catena e informazioni
+#                      --key      aggiunge la chiave privata
+#                      --base64   scrive lo zip in base64 sull'output (per il pannello);
+#                                 senza, lo salva nella cartella corrente
 #
 # Opzioni di delete:
 #   --delete-files   elimina anche /home/web/<dominio>/<host> (file e log)
@@ -34,7 +39,7 @@ require_root
 load_config
 [[ $# -ge 3 ]] || usage 1
 DOMAIN="${1,,}"; HOST="${2,,}"; ACTION="$3"; shift 3
-DELETE_FILES=no; DROP_DB=no; TSV=no
+DELETE_FILES=no; DROP_DB=no; TSV=no; WITH_KEY=no; B64=no
 MOD_PHP=""; MOD_PHP_SET=no; MOD_APACHE=""; MOD_APACHE_SET=no
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +48,8 @@ while [[ $# -gt 0 ]]; do
     --php)          MOD_PHP="${2-}"; MOD_PHP_SET=yes; shift ;;
     --apache)       MOD_APACHE="${2-}"; MOD_APACHE_SET=yes; shift ;;
     --tsv)          TSV=yes ;;
+    --key)          WITH_KEY=yes ;;
+    --base64)       B64=yes ;;
     *) die "Opzione sconosciuta: $1" ;;
   esac
   shift
@@ -229,6 +236,47 @@ case "$ACTION" in
     fi
     rm -f "$META"
     ok "Sito $FQDN eliminato" ;;
+
+  cert-export)
+    # Il certificato è quello indicato nel vhost HTTPS (Let's Encrypt o autofirmato)
+    cert="$(awk '$1=="SSLCertificateFile"{print $2; exit}' "$VHOST" 2>/dev/null)"
+    key="$(awk '$1=="SSLCertificateKeyFile"{print $2; exit}' "$VHOST" 2>/dev/null)"
+    [[ -n "$cert" && -f "$cert" ]] || die "Il sito $FQDN non usa HTTPS: nessun certificato da scaricare"
+    command -v zip &>/dev/null || die "Manca il programma zip: installalo con 'apt install zip'"
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    pre="$tmp/$FQDN"
+    if [[ "$cert" == */fullchain.pem ]]; then        # Let's Encrypt
+      type="Let's Encrypt"; d="$(dirname "$cert")"
+      cp "$d/cert.pem" "$pre-cert.pem"; cp "$d/chain.pem" "$pre-chain.pem"; cp "$d/fullchain.pem" "$pre-fullchain.pem"
+    else                                              # autofirmato: il certificato è anche la catena completa
+      type="autofirmato"
+      cp "$cert" "$pre-cert.pem"; cp "$cert" "$pre-fullchain.pem"
+    fi
+    if [[ $WITH_KEY == yes ]]; then
+      [[ -n "$key" && -f "$key" ]] || die "Chiave privata non trovata"
+      cp "$key" "$pre-privkey.pem"; chmod 600 "$pre-privkey.pem"
+    fi
+    {
+      echo "Certificato HTTPS di $FQDN ($type)"
+      echo "Esportato il $(date '+%d/%m/%Y %H:%M') da $(hostname -f 2>/dev/null || hostname)"
+      echo
+      openssl x509 -in "$pre-cert.pem" -noout -subject -issuer -startdate -enddate -ext subjectAltName 2>/dev/null \
+        | sed 's/^notBefore=/Valido dal: /; s/^notAfter=/Valido fino al: /; s/^subject=/Soggetto: /; s/^issuer=/Emesso da: /'
+      echo
+      echo "File:"
+      echo "  $FQDN-cert.pem       certificato del sito"
+      if [[ -f "$pre-chain.pem" ]]; then echo "  $FQDN-chain.pem      certificati intermedi"; fi
+      echo "  $FQDN-fullchain.pem  certificato con gli intermedi (quello usato dal server web)"
+      if [[ -f "$pre-privkey.pem" ]]; then echo "  $FQDN-privkey.pem    CHIAVE PRIVATA: conservala in modo sicuro"; fi
+    } | sed 's/$/\r/' >"$tmp/LEGGIMI.txt"
+    (cd "$tmp" && zip -q -X certificati.zip LEGGIMI.txt "$FQDN"-*.pem)
+    if [[ $B64 == yes ]]; then
+      base64 -w0 "$tmp/certificati.zip"; echo
+    else
+      out="$PWD/$FQDN-certificati-$(date +%F).zip"
+      install -m 600 "$tmp/certificati.zip" "$out"
+      ok "Certificati salvati in $out"
+    fi ;;
 
   *) usage 1 ;;
 esac

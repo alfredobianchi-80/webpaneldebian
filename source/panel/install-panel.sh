@@ -44,7 +44,7 @@ ok "IP $PANEL_IP presente, porta $PANEL_PORT"
 # -----------------------------------------------------------------------------
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
-apt_install sudo openssl unzip "php$PHP_VER-sqlite3"
+apt_install sudo openssl zip unzip "php$PHP_VER-sqlite3"
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"

@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.1**
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.2**
 
 ---
 
@@ -76,7 +76,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → **0.9.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → **0.9.2**.
 
 ## 6. Decisioni per area
 
@@ -90,6 +90,10 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   creabile insieme al sito. Un sito già esistente viene rifiutato.
 - **Elenco siti**: colonne Sito (httpdocs) | Log | Totale (sito+log) | Database (non compreso nel totale).
   Spazio su disco in cache per 10 minuti, con pulsante «Ricalcola ora».
+- **Copia dei certificati** dalla scheda del sito (`site-ctl.sh cert-export`): zip con certificato, catena completa,
+  intermedi (solo Let's Encrypt) e LEGGIMI con scadenza e nomi; **chiave privata solo se richiesta** con la casella
+  apposita. Il certificato è quello indicato nel vhost. Ogni download è registrato nel registro del pannello.
+  Serve il pacchetto `zip` (installato da `02-web-stack.sh` e `install-panel.sh`).
 - **Moduli richiesti**: ogni sito può indicare moduli PHP e Apache necessari (salvati in `MODULES_PHP`,
   `MODULES_APACHE`); il pannello elenca i mancanti e come risolvere, senza installare nulla da solo.
 
@@ -124,6 +128,14 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   - attivazione e disattivazione automatiche (lo script confronta l'ora a ogni messaggio, in UTC);
     reset dei mittenti a ogni nuovo periodo (identificativo per periodo, inizio e modalità);
   - non risponde a mailing list, messaggi automatici, avvisi di mancata consegna.
+- **Avvisi di spazio** (casella quasi piena / piena):
+  - soglie **per dominio** in % della quota (`quota_warn_pct`, `quota_full_pct`; predefinite 80 e 95; 0 = nessun avviso;
+    la prima deve essere minore della seconda);
+  - controllo con timer systemd ogni 10 minuti (`mail-admin.sh quota-notify`), solo caselle attive con quota;
+  - messaggio in italiano alla casella stessa, da `postmaster@<dominio>`, con `Auto-Submitted` (il risponditore non
+    risponde); consegnato con `dovecot-lda` senza il blocco della quota, così arriva anche a casella piena;
+  - un avviso per superamento: riparte solo se lo spazio torna sotto la soglia (tabella `quota_notices`);
+  - pulsante «Controlla ora» nel dominio; nella pagina della casella l'ultimo avviso inviato.
 - Aggiornamento di un server esistente: rilanciare `03-mail-server.sh`.
 
 ### Docker
@@ -206,3 +218,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.8.0 | posta: POP3, protocolli per dominio e casella, risponditore automatico con periodi e regole per mittente |
 | 0.9.0 | Sistema: aggiornamento da file zip con riepilogo, copia di sicurezza e rilancio degli script cambiati |
 | 0.9.1 | Sistema: aggiornamento del pannello, da file zip e ultima operazione riuniti in «Comandi di sistema»; dettagli dell'ultima operazione comprimibili (aperti se in corso o fallita) |
+| 0.9.2 | Siti web: download dei certificati (zip, chiave privata facoltativa); Posta: avvisi di casella quasi piena e piena con soglie per dominio |

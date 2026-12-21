@@ -86,6 +86,20 @@ ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS
   protocols VARCHAR(64) NOT NULL DEFAULT 'imap,pop3,smtp' AFTER name;
 ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS
   deny_protocols VARCHAR(64) NOT NULL DEFAULT '' AFTER quota_mb;
+-- Avvisi di casella quasi piena e piena: soglie in % della quota (0 = nessun avviso)
+ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS
+  quota_warn_pct TINYINT UNSIGNED NOT NULL DEFAULT 80 COMMENT 'avviso casella quasi piena, % (0 = no)' AFTER protocols;
+ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS
+  quota_full_pct TINYINT UNSIGNED NOT NULL DEFAULT 95 COMMENT 'avviso casella piena, % (0 = no)' AFTER quota_warn_pct;
+-- Ultimo avviso inviato per casella (level 0 = nessuno, 1 = quasi piena, 2 = piena)
+CREATE TABLE IF NOT EXISTS quota_notices (
+  user_id     INT UNSIGNED NOT NULL PRIMARY KEY,
+  level       TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'soglia superata ora',
+  sent_level  TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'tipo dell ultimo avviso inviato',
+  pct         SMALLINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '% al momento dell ultimo avviso',
+  notified_at DATETIME NULL,
+  FOREIGN KEY (user_id) REFERENCES virtual_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 -- Risponditore automatico: periodi (orari del server) e regole per mittente
 CREATE TABLE IF NOT EXISTS autoreply_periods (
   id       INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -443,6 +457,33 @@ fi
 chown root:dovecot /etc/dovecot/dovecot.conf; chmod 640 /etc/dovecot/dovecot.conf
 doveconf -n >/dev/null || die "Configurazione Dovecot non valida: controlla 'doveconf -n'"
 ok "Dovecot configurato"
+
+# Avvisi di casella quasi piena e piena: controllo ogni 10 minuti
+cat >/etc/systemd/system/mail-quota-notify.service <<UNIT
+# Generato da 03-mail-server.sh
+[Unit]
+Description=Avvisi di casella di posta quasi piena o piena
+After=mariadb.service dovecot.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $BASE/mail-admin.sh quota-notify
+UNIT
+cat >/etc/systemd/system/mail-quota-notify.timer <<UNIT
+# Generato da 03-mail-server.sh
+[Unit]
+Description=Controllo ogni 10 minuti dello spazio delle caselle di posta
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now mail-quota-notify.timer >/dev/null 2>&1
+ok "Avvisi di casella piena attivi (controllo ogni 10 minuti)"
 
 # -----------------------------------------------------------------------------
 step "7/9 DKIM (OpenDKIM)"

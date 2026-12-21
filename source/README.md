@@ -97,7 +97,13 @@ sudo bash site-ctl.sh esempio.it www enable           # lo riattiva
 sudo bash site-ctl.sh esempio.it www delete --delete-files --drop-db
 sudo bash site-ctl.sh esempio.it www modules --php "intl gd" --apache "rewrite headers"   # moduli richiesti
 sudo bash site-ctl.sh esempio.it www modules-check    # indica i moduli mancanti e come attivarli
+sudo bash site-ctl.sh esempio.it www cert-export --key  # zip con certificato HTTPS, catena e chiave privata
 ```
+
+**Copia dei certificati.** `cert-export` (o «Scarica certificati» nella scheda del sito) crea uno zip con il
+certificato HTTPS usato dal sito, Let's Encrypt o autofirmato: `<sito>-cert.pem`, `<sito>-fullchain.pem`,
+`<sito>-chain.pem` (solo Let's Encrypt) e `LEGGIMI.txt` con emittente, scadenza e nomi coperti. Con `--key` aggiunge
+`<sito>-privkey.pem`. Da riga di comando lo zip viene salvato nella cartella corrente (permessi 600).
 
 **Moduli richiesti dal sito.** Con `site-ctl.sh modules` (o dalla scheda del sito nel pannello) si salva l'elenco
 dei moduli PHP e Apache di cui il sito ha bisogno. `modules-check` li verifica: i moduli PHP sulla versione PHP del
@@ -252,6 +258,11 @@ disattiva la verifica del certificato. Per tornare indietro: `DB_REMOTE="no"` e 
   da solo agli orari indicati e a ogni nuovo periodo l'elenco dei mittenti a cui ha già risposto riparte da zero.
   Non risponde a mailing list, messaggi automatici e avvisi di mancata consegna. Lo script Sieve della casella
   (`/var/vmail/<dominio>/<utente>/sieve/autoreply.sieve`) è scritto da `mail-admin.sh`: non va modificato a mano.
+- **Avvisi di spazio**: ogni 10 minuti (timer `mail-quota-notify`) le caselle con una quota vengono controllate e,
+  quando superano la soglia di casella quasi piena o di casella piena, ricevono un messaggio di avviso da
+  `postmaster@<dominio>`. Le soglie sono per dominio, in % della quota (predefinite 80 e 95, 0 = nessun avviso).
+  Ogni avviso parte una volta sola e riparte se lo spazio torna sotto la soglia e poi la supera di nuovo; l'avviso
+  di casella piena viene consegnato anche se la casella ha già superato la quota.
 - Per aggiornare un server già installato rilancia `03-mail-server.sh`: aggiunge le nuove colonne e tabelle del
   database, installa `dovecot-pop3d` e `dovecot-sieve` e riscrive la configurazione di Dovecot.
 
@@ -269,6 +280,8 @@ sudo bash mail-admin.sh autoreply-list info@esempio.it          # periodi del ri
 sudo bash mail-admin.sh user-list esempio.it
 sudo bash mail-admin.sh user-quota info@esempio.it 2048      # quota 2 GB (0 = illimitata)
 sudo bash mail-admin.sh quota esempio.it                     # spazio usato e quota
+sudo bash mail-admin.sh domain-quota-alerts esempio.it 85 95 # soglie degli avvisi di spazio
+sudo bash mail-admin.sh quota-notify --dry-run               # caselle che riceverebbero un avviso
 sudo bash mail-admin.sh dns esempio.it                     # record DNS da creare
 sudo bash mail-admin.sh dkim-check esempio.it              # verifica il DKIM pubblicato
 sudo bash mail-admin.sh help                               # tutti i comandi
@@ -474,12 +487,12 @@ Funzioni:
 | Sezione | Cosa si può fare |
 |---------|------------------|
 | Stato | carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
-| Siti web | elenco con spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
+| Siti web | elenco con spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
 | Database | database con dimensione e sito collegato, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
 | Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
-| Posta | domini con record DNS (DKIM incluso) e protocolli attivi, caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
+| Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
 | Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
 

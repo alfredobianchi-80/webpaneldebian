@@ -36,6 +36,13 @@
 #                     MITTENTE: io@miaposta.it | @miaposta.it (anche sottodomini) | *.it | *
 #   autoreply-del    <email> <id>             elimina un periodo
 #   autoreply-apply  [email]                  rigenera lo script Sieve (tutte le caselle se vuoto)
+#
+# Avvisi di spazio (messaggio inviato alla casella stessa quando supera una soglia):
+#   domain-quota-alerts <dominio> [quasi_piena piena]   mostra o imposta le soglie in % della
+#                                             quota (0 = nessun avviso; predefinite 80 e 95)
+#   quota-notify     [--dry-run]              controlla le caselle e invia gli avvisi (lo lancia
+#                                             il timer mail-quota-notify ogni 10 minuti)
+#   quota-notice     <email>                  ultimo avviso inviato alla casella
 # =============================================================================
 
 BASE="$(dirname "$(readlink -f "$0")")"
@@ -102,9 +109,54 @@ user_id() {
   [[ -n "$id" ]] || die "$1 non esiste"
   echo "$id"
 }
+need_quota_schema() {
+  [[ -n "$(sql "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='quota_notices'")" ]] \
+    || die "Database della posta da aggiornare: rilancia 03-mail-server.sh"
+}
 need_schema() {
   [[ -n "$(sql "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='autoreply_rules'")" ]] \
     || die "Database della posta da aggiornare: rilancia 03-mail-server.sh"
+}
+
+# ---------- Avvisi di spazio delle caselle ----------------------------------
+# quota_message <email> <livello 1|2> <percentuale> <usato KB> <quota KB>
+quota_message() {
+  local email="$1" level="$2" pct="$3" used="$4" limit="$5" dom="${1#*@}" subj
+  local mb_used mb_limit
+  mb_used="$(awk -v k="$used" 'BEGIN{printf "%.1f", k/1024}')"; mb_used="${mb_used/./,}"; mb_limit="$(awk -v k="$limit" 'BEGIN{printf "%.0f", k/1024}')"
+  if [[ $level == 2 ]]; then subj="Casella piena: $pct% dello spazio utilizzato"
+  else subj="Casella quasi piena: $pct% dello spazio utilizzato"; fi
+  printf 'From: Server di posta <postmaster@%s>\r\n' "$dom"
+  printf 'To: <%s>\r\n' "$email"
+  printf 'Subject: %s\r\n' "$subj"
+  printf 'Date: %s\r\n' "$(LC_ALL=C date -R)"
+  printf 'Message-ID: <quota-%s-%s@%s>\r\n' "$(date +%s)" "$RANDOM" "$dom"
+  printf 'Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\n'
+  printf 'Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'
+  {
+    echo "La casella $email ha raggiunto il $pct% dello spazio disponibile:"
+    echo "$mb_used MB usati su $mb_limit MB."
+    echo
+    if [[ $level == 2 ]]; then
+      echo "La casella è piena o quasi: quando lo spazio finisce i nuovi messaggi vengono"
+      echo "rifiutati e il mittente riceve un avviso di mancata consegna."
+      echo
+    fi
+    echo "Per liberare spazio elimina i messaggi che non servono più, svuota il Cestino"
+    echo "e la cartella della posta indesiderata, oppure chiedi all'amministratore di"
+    echo "aumentare la quota della casella."
+    echo
+    echo "Questo è un messaggio automatico: non rispondere."
+  } | sed 's/$/\r/'
+}
+# Consegna l'avviso anche se la casella ha superato la quota
+quota_deliver() {
+  local email="$1" opt
+  case "$(dovecot --version 2>/dev/null)" in
+    2.3*) opt="plugin/quota=count:Casella:noenforcing" ;;
+    *)    opt="quota_enforce=no" ;;
+  esac
+  /usr/lib/dovecot/dovecot-lda -e -d "$email" -f "postmaster@${email#*@}" -o "$opt"
 }
 
 # ---------- Risponditore automatico (Sieve) ----------------------------------
@@ -415,6 +467,57 @@ case "$cmd" in
       for u in $(sql "SELECT DISTINCT u.email FROM virtual_users u JOIN autoreply_periods p ON p.user_id=u.id"); do autoreply_apply "$u"; done
       ok "Risponditori aggiornati"
     fi ;;
+
+  domain-quota-alerts)
+    need "$a1"; need_quota_schema; did="$(domain_id "$a1")"
+    if [[ -n "$a2" ]]; then
+      full="${3:-}"
+      [[ "$a2" =~ ^[0-9]{1,3}$ && "$full" =~ ^[0-9]{1,3}$ && $a2 -le 100 && $full -le 100 ]] \
+        || die "Soglie non valide: servono due percentuali da 0 a 100 (0 = nessun avviso)"
+      [[ $a2 -eq 0 || $full -eq 0 || $a2 -lt $full ]] || die "La soglia di casella quasi piena deve essere minore di quella di casella piena"
+      sql "UPDATE virtual_domains SET quota_warn_pct=$a2, quota_full_pct=$full WHERE id=$did"
+      ok "$a1: avviso di casella quasi piena $( ((a2)) && echo "al $a2%" || echo "disattivato"), di casella piena $( ((full)) && echo "al $full%" || echo "disattivato")"
+    else
+      sql "SELECT quota_warn_pct, quota_full_pct FROM virtual_domains WHERE id=$did"
+    fi ;;
+  quota-notice)
+    need "$a1"; need_quota_schema; uid="$(user_id "$a1")"
+    r="$(sql "SELECT level, sent_level, pct, IFNULL(DATE_FORMAT(notified_at,'%Y-%m-%d %H:%i'),'-') FROM quota_notices WHERE user_id=$uid")"
+    echo "${r:-0	0	0	-}" ;;
+  quota-notify)
+    need_quota_schema
+    dry=no; [[ " $* " == *" --dry-run "* ]] && dry=yes
+    # Caselle senza quota o disattivate: nessun avviso in sospeso
+    sql "DELETE n FROM quota_notices n JOIN virtual_users u ON u.id=n.user_id WHERE u.quota_mb=0 OR u.active=0" || true
+    sent=0
+    while IFS=$'\t' read -r uid email warn full cur; do
+      [[ -n "$uid" ]] || continue
+      used=""; limit=""
+      read -r used limit < <(doveadm -f tab quota get -u "$email" 2>/dev/null | awk -F'\t' '$2=="STORAGE" && $4!="-"{print $3, $4; exit}') || true
+      [[ -n "${limit:-}" && "$limit" -gt 0 ]] || continue
+      pct=$(( used * 100 / limit ))
+      level=0
+      if (( full > 0 && pct >= full )); then level=2
+      elif (( warn > 0 && pct >= warn )); then level=1; fi
+      if (( level > cur )); then
+        if [[ $dry == yes ]]; then echo "$email: $pct% - invierei l'avviso di livello $level"; continue; fi
+        if quota_message "$email" "$level" "$pct" "$used" "$limit" | quota_deliver "$email"; then
+          sql "INSERT INTO quota_notices (user_id,level,sent_level,pct,notified_at) VALUES ($uid,$level,$level,$pct,NOW())
+               ON DUPLICATE KEY UPDATE level=$level, sent_level=$level, pct=$pct, notified_at=NOW()"
+          info "$email: $pct% della quota, inviato l'avviso di casella $([[ $level == 2 ]] && echo piena || echo 'quasi piena')"
+          sent=$((sent + 1))
+        else
+          warn "$email: avviso non consegnato"
+        fi
+      elif (( level < cur )) && [[ $dry == no ]]; then
+        # Spazio liberato: al prossimo superamento della soglia l'avviso parte di nuovo
+        sql "UPDATE quota_notices SET level=$level WHERE user_id=$uid"
+      fi
+    done < <(sql "SELECT u.id, u.email, d.quota_warn_pct, d.quota_full_pct, IFNULL(n.level,0)
+                  FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id
+                  LEFT JOIN quota_notices n ON n.user_id=u.id
+                  WHERE u.active=1 AND d.active=1 AND u.quota_mb>0 ORDER BY u.email")
+    [[ $dry == yes ]] || ok "Controllo dello spazio completato, avvisi inviati: $sent" ;;
 
   help|-h|--help) usage 0 ;;
   *) warn "Comando sconosciuto: $cmd"; usage 1 ;;

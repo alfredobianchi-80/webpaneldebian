@@ -68,7 +68,7 @@ apt_update
 # -----------------------------------------------------------------------------
 step "2/7 Apache"
 # -----------------------------------------------------------------------------
-apt_install apache2 ssl-cert
+apt_install apache2 ssl-cert zip
 # Con PHP-FPM si usa mpm_event: mod_php (che richiede mpm_prefork) va disattivato.
 # Viene richiamata anche dopo phpMyAdmin, che può installare mod_php come dipendenza.
 use_mpm_event() {

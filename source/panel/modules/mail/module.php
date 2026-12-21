@@ -133,6 +133,7 @@ return [
             }
             if ($aliases === '') $aliases = '<tr><td colspan="3" class="muted">Nessun alias.</td></tr>';
             $dns = helper(['mail', 'dns', $d]);
+            $qa = helper_rows(['mail', 'domain-quota-alerts', $d])[0] ?? ['80', '95'];
             page($d, '
 <div class="grid2 wide-left">
 <section class="card"><h2>Caselle</h2>
@@ -162,6 +163,17 @@ Apri una casella per i protocolli e il risponditore automatico.</p></section>
 <p class="muted">Protocolli con cui le caselle del dominio possono collegarsi. SMTP è l\'invio di posta con utente e password:
 la ricezione è sempre attiva. Nella pagina di ogni casella si possono escludere altri protocolli.</p>
 <button class="btn primary">Salva protocolli</button></form></section>
+<section class="card" id="quota-alerts"><h2>Avvisi di spazio delle caselle</h2>
+<form method="post" action="/mail/domain-quota-alerts" data-busy>' . csrf_field() . '<input type="hidden" name="domain" value="' . h($d) . '">
+<div class="buttons">
+<label>Casella quasi piena <span class="addon"><input type="number" name="warn" min="0" max="100" class="num" value="' . h($qa[0] ?? '80') . '" required><span>% della quota</span></span></label>
+<label>Casella piena <span class="addon"><input type="number" name="full" min="0" max="100" class="num" value="' . h($qa[1] ?? '95') . '" required><span>% della quota</span></span></label>
+</div>
+<p class="muted">Ogni 10 minuti il server controlla lo spazio delle caselle che hanno una quota: quando una casella supera una
+soglia riceve un messaggio di avviso. L\'avviso parte una volta sola e riparte se lo spazio torna sotto la soglia e poi la
+supera di nuovo. 0 = nessun avviso.</p>
+<button class="btn primary">Salva soglie</button></form>'
+                . button_form('/mail/quota-notify', ['domain' => $d], 'Controlla ora', 'small') . '</section>
 <section class="card"><h2>Record DNS da pubblicare</h2><pre class="log">' . h(trim(preg_replace('/^\[INFO\].*\R?/m', '', $dns['out'] ?: $dns['err']))) . '</pre></section>
 <details class="danger-zone card"><summary>Elimina dominio</summary>
 <p>Elimina il dominio con tutte le caselle, gli alias e la chiave DKIM. I messaggi restano su disco.</p>'
@@ -169,6 +181,23 @@ la ricezione è sempre attiva. Nella pagina di ogni casella si possono escludere
                 . '</details>', ['Posta' => '/mail', $d => '']);
         },
 
+        'POST /mail/domain-quota-alerts' => function () {
+            $d = mail_domain_param();
+            $w = post('warn'); $f = post('full');
+            if (!preg_match('/^\d{1,3}$/', $w) || !preg_match('/^\d{1,3}$/', $f) || (int)$w > 100 || (int)$f > 100) {
+                flash('error', 'Soglie non valide: inserisci due percentuali da 0 a 100 (0 = nessun avviso).');
+            } elseif ((int)$w > 0 && (int)$f > 0 && (int)$w >= (int)$f) {
+                flash('error', 'La soglia di casella quasi piena deve essere minore di quella di casella piena.');
+            } else {
+                run_action("Avvisi di spazio del dominio $d", ['mail', 'domain-quota-alerts', $d, (string)(int)$w, (string)(int)$f]);
+            }
+            mail_back($d);
+        },
+        'POST /mail/quota-notify' => function () {
+            $d = mail_domain_param();
+            run_action('Controllo dello spazio delle caselle', ['mail', 'quota-notify']);
+            mail_back($d);
+        },
         'POST /mail/domain-protocols' => function () {
             $d = mail_domain_param();
             $l = mail_proto_post();
@@ -192,6 +221,13 @@ la ricezione è sempre attiva. Nella pagina di ogni casella si possono escludere
                     . ($inDom && !in_array($k, $deny, true) ? ' checked' : '') . ($inDom ? '' : ' disabled') . '> ' . h($l)
                     . ($inDom ? '' : ' <small class="muted">(non attivo nel dominio)</small>') . '</label>';
             }
+            // ----- ultimo avviso di spazio
+            $qn = helper_rows(['mail', 'quota-notice', $e])[0] ?? ['0', '0', '0', '-'];
+            $notice = (int)$u[1] > 0 && ($qn[3] ?? '-') !== '-'
+                ? '<dt>Ultimo avviso</dt><dd>casella ' . ((int)$qn[1] === 2 ? 'piena' : 'quasi piena')
+                  . ' (' . h($qn[2]) . '%), inviato il ' . h(mail_dt_label($qn[3]))
+                  . ((int)$qn[0] < (int)$qn[1] ? ' <small class="muted">· ora lo spazio è sotto la soglia</small>' : '') . '</dd>'
+                : '';
             // ----- risponditore
             $periods = helper_rows(['mail', 'autoreply-list', $e]);
             $rows = ''; $now = null; $next = null;
@@ -273,7 +309,7 @@ Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna
 <div class="grid2">
 <section class="card"><h2>Casella</h2><dl>
 <dt>Stato</dt><dd>' . badge($u[2] === '1') . '</dd>
-<dt>Quota</dt><dd>' . ((int)$u[1] > 0 ? h($u[1]) . ' MB' : 'illimitata') . '</dd>
+<dt>Quota</dt><dd>' . ((int)$u[1] > 0 ? h($u[1]) . ' MB' : 'illimitata') . '</dd>' . $notice . '
 <dt>Protocolli attivi</dt><dd>' . h(mail_proto_label($eff)) . '</dd>
 <dt>Creata</dt><dd>' . h($u[3]) . '</dd></dl>
 <p><a href="/mail/domain?d=' . h(urlencode($d)) . '">← Tutte le caselle di ' . h($d) . '</a></p></section>
