@@ -116,3 +116,5 @@ input.invalid, select.invalid, textarea.invalid { border-color: #dc2626; box-sha
 .badge.err { background: var(--errbg); color: #b91c1c; }
 table.rules td { vertical-align: top; }
 table.rules textarea { width: 100%; min-width: 260px; }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+ul.files { max-height: 260px; overflow: auto; margin: 6px 0; }

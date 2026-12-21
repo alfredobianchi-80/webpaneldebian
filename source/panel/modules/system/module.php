@@ -25,6 +25,7 @@ function sys_job_label(array $j): string {
     return match ($j['name']) {
         'panel-update' => 'Aggiornamento del pannello',
         'pkg-install' => 'Installazione di ' . $j['args'],
+        'source-apply' => 'Aggiornamento da file zip' . ($j['args'] !== '' ? ' (script ' . $j['args'] . ')' : ''),
         default => $j['name'],
     };
 }
@@ -68,6 +69,50 @@ rispondere per qualche secondo.</p>'
                 . ($problem === '' && !$running ? button_form('/system/update', [], $newer ? 'Aggiorna pannello alla ' . $avail : 'Reinstalla pannello', $newer ? 'primary' : '',
                     'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '')
                 . '</section>';
+
+            // ---------------------------------------------- aggiornamento da file zip
+            $sum = ['file' => [], 'step' => []];
+            foreach (helper_rows(['sys', 'upload-summary']) as $r) {
+                if ($r[0] === 'file' && count($r) >= 3) $sum['file'][] = [$r[1], $r[2]];
+                elseif ($r[0] === 'step' && count($r) >= 5) $sum['step'][] = ['id' => $r[1], 'installed' => $r[2] === 'yes', 'changed' => $r[3] === 'yes', 'name' => $r[4]];
+                elseif (count($r) >= 2) $sum[$r[0]] = $r[1];
+            }
+            $pending = isset($sum['version']);
+            if ($pending) {
+                $files = '';
+                foreach ($sum['file'] as [$kind, $path]) $files .= '<li>' . ($kind === 'new' ? '<span class="badge run">nuovo</span> ' : '') . '<code>' . h($path) . '</code></li>';
+                $steps = '';
+                foreach ($sum['step'] as $st) {
+                    if (!$st['installed']) continue;
+                    $script = ['02' => '02-web-stack.sh', '03' => '03-mail-server.sh', '04' => '04-ftp-server.sh', '05' => '05-docker.sh', '06' => '06-dns-server.sh'][$st['id']];
+                    $steps .= '<label class="check"><input type="checkbox" name="steps[]" value="' . h($st['id']) . '"' . ($st['changed'] ? ' checked' : '') . '> '
+                        . '<code>' . h($script) . '</code> (' . h($st['name']) . ')' . ($st['changed'] ? ' <span class="badge run">cambiato</span>' : '') . '</label>';
+                }
+                $uprob = ($sum['problem'] ?? '-') !== '-' ? $sum['problem'] : '';
+                $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip: in attesa di conferma</h2>
+<dl><dt>Versione nello zip</dt><dd>' . h($sum['version']) . (version_compare($sum['version'], $installed, '>') ? ' <span class="badge ok">più recente</span>' : '') . '</dd>
+<dt>Versione installata</dt><dd>' . h($installed) . '</dd>
+<dt>Caricato il</dt><dd>' . h($sum['received'] ?? '') . '</dd>
+<dt>Cartella di origine</dt><dd><code>' . h($sum['source'] ?? '-') . '</code></dd></dl>
+<details><summary>File nuovi o cambiati: ' . count($sum['file']) . '</summary><ul class="files">' . ($files ?: '<li class="muted">nessuno</li>') . '</ul></details>'
+                    . ($uprob !== '' ? '<div class="flash warn"><strong>Aggiornamento non possibile:</strong> ' . h($uprob) . '</div>' : '')
+                    . '<form method="post" action="/system/upload-apply" data-busy data-confirm="Applicare l\'aggiornamento? I file della cartella di origine vengono sostituiti (ne viene salvata una copia).">' . csrf_field() . '
+<h3>Script da rilanciare</h3>' . ($steps !== '' ? '<div class="stack">' . $steps . '</div>' : '<p class="muted">Nessun componente installato oltre al pannello.</p>') . '
+<p class="muted">Sono proposti gli script cambiati dei componenti installati: aggiornano configurazione e database del
+componente. Lo script 01 (SSH e firewall) non viene mai rilanciato da qui. Alla fine viene sempre aggiornato il pannello.
+Prima di copiare i file viene salvata una copia della cartella di origine in <code>/var/backups/server-setup</code>
+(ultime 10); <code>config/server.conf</code> non viene mai toccato.</p>
+<div class="buttons"><button class="btn primary"' . ($running || $uprob !== '' ? ' disabled' : '') . '>Applica aggiornamento</button></div></form>'
+                    . button_form('/system/upload-discard', [], 'Scarta lo zip', 'small', 'Scartare lo zip caricato?') . '</section>';
+            } else {
+                $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip</h2>
+<form method="post" action="/system/upload" enctype="multipart/form-data" data-busy>' . csrf_field() . '
+<label>File zip con i file di origine <input type="file" name="zip" accept=".zip,application/zip" required></label>
+<p class="muted">Comprimi la cartella <code>source</code> (o il suo contenuto) e caricala qui, al massimo 64 MB. Lo zip viene
+controllato e scompattato in un\'area di prova: prima di applicarlo vedi la versione, i file cambiati e gli script che
+verranno rilanciati.</p>
+<button class="btn primary"' . ($running ? ' disabled' : '') . '>Carica e controlla</button></form></section>';
+            }
 
             $jobBox = '';
             if ($job) {
@@ -153,7 +198,7 @@ document.querySelectorAll("input[data-pkg]").forEach(function (c) {
 });
 </script></section>';
 
-            page('Sistema', $cmd . $jobBox . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
+            page('Sistema', $cmd . $zipBox . $jobBox . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
         },
 
         'GET /system/job' => function () {
@@ -165,6 +210,34 @@ document.querySelectorAll("input[data-pkg]").forEach(function (c) {
 
         'POST /system/update' => function () {
             sys_job_start('Aggiornamento del pannello', ['panel-update']);
+        },
+
+        'POST /system/upload' => function () {
+            $f = $_FILES['zip'] ?? null;
+            $err = match (true) {
+                !$f || !is_array($f) => 'Nessun file ricevuto.',
+                in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) => 'Il file supera i 64 MB.',
+                $f['error'] === UPLOAD_ERR_NO_FILE => 'Scegli il file zip da caricare.',
+                $f['error'] !== UPLOAD_ERR_OK => 'Caricamento non riuscito (codice ' . $f['error'] . ').',
+                !is_uploaded_file($f['tmp_name']) => 'Caricamento non valido.',
+                default => '',
+            };
+            if ($err === '' && file_get_contents($f['tmp_name'], false, null, 0, 4) !== "PK\x03\x04") $err = 'Il file non è uno zip.';
+            if ($err !== '') { flash('error', $err); redirect('/system#upload'); }
+            $r = helper(['sys', 'upload-receive'], (string)file_get_contents($f['tmp_name']));
+            @unlink($f['tmp_name']);
+            audit('Caricamento zip di aggiornamento', (string)$f['name'], $r['ok']);
+            if ($r['ok']) flash('ok', 'Zip caricato e controllato: verifica il riepilogo e applica l\'aggiornamento.');
+            else flash('error', 'Zip non accettato.', trim($r['err'] ?: $r['out']));
+            redirect('/system#upload');
+        },
+        'POST /system/upload-apply' => function () {
+            $steps = array_values(array_intersect(['02', '03', '04', '05', '06'], array_map('strval', (array)($_POST['steps'] ?? []))));
+            sys_job_start('Aggiornamento da file zip', array_merge(['source-apply'], $steps));
+        },
+        'POST /system/upload-discard' => function () {
+            run_action('Zip di aggiornamento scartato', ['sys', 'upload-discard']);
+            redirect('/system#upload');
         },
 
         'POST /system/pkg-install' => function () {

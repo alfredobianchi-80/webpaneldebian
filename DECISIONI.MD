@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.8.0**
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.0**
 
 ---
 
@@ -75,7 +75,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → **0.8.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → **0.9.0**.
 
 ## 6. Decisioni per area
 
@@ -133,6 +133,11 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Aggiorna pannello**: rilancia `install-panel.sh` dalla cartella di origine registrata. La cartella
   deve appartenere a root e non essere modificabile da altri (altrimenti si rifiuta, per sicurezza).
   La prima volta `install-panel.sh` va lanciato a mano per registrare la cartella.
+- **Aggiornamento da file zip**: si carica lo zip di `source` (max 64 MB); controllo dei percorsi e scompattazione in
+  un'area di prova; il pannello mostra versione, file cambiati e script proposti e **chiede conferma** prima di
+  applicare. Applicazione: copia di sicurezza della cartella di origine (`/var/backups/server-setup`, ultime 10),
+  copia dei file **senza cancellare** quelli assenti dallo zip, `config/server.conf` mai sovrascritto, rilancio degli
+  script scelti (proposti quelli cambiati dei componenti installati, 02-06; **01 mai**), poi aggiornamento del pannello.
 - **Database di sistema** con uso, dimensione e tabelle.
 - **Moduli mancanti** di tutti i siti, con i siti che li richiedono; pulsante «Attiva» per i moduli già
   installati; installazione di pacchetti limitata a `phpX.Y-...` e `libapache2-mod-...`.
@@ -144,10 +149,17 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 ## 7. Come aggiornare il server di test
 
+Modo consigliato (dalla 0.9.0): comprimi la cartella `source` in uno zip e caricalo da Sistema →
+«Aggiornamento da file zip», controlla il riepilogo e premi «Applica aggiornamento».
+
+A mano:
 1. Copia il contenuto di `source` nella cartella di lavoro sul server (es. `/root/setup`), come root
    (oppure poi `chown -R root:root /root/setup && chmod -R go-w /root/setup`).
 2. Dal pannello: Sistema → «Aggiorna pannello». In alternativa: `sudo bash panel/install-panel.sh`.
 3. Se sono cambiati gli script di installazione di un servizio, rilancia lo script relativo (es. `04-ftp-server.sh`).
+
+La prima volta (o su un server con pannello precedente alla 0.9.0) serve un aggiornamento a mano, perché il
+caricamento dei file è attivo solo dalla 0.9.0.
 
 ## 8. Versionamento con git
 
@@ -182,3 +194,4 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 | 0.7.0 | voce Sistema: aggiornamento pannello, database di sistema, moduli mancanti e pacchetti |
 | 0.7.0 | (nessuna modifica al codice) creato DECISIONI.MD; avviato il repository git locale |
 | 0.8.0 | posta: POP3, protocolli per dominio e casella, risponditore automatico con periodi e regole per mittente |
+| 0.9.0 | Sistema: aggiornamento da file zip con riepilogo, copia di sicurezza e rilancio degli script cambiati |

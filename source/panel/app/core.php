@@ -121,7 +121,13 @@ function helper(array $args, ?string $stdin = null): array {
     $cmd = array_merge(['sudo', '-n', cfg('helper', '/usr/local/sbin/server-panel-helper')], array_map('strval', $args));
     $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($p)) return ['ok' => false, 'code' => -1, 'out' => '', 'err' => 'Impossibile avviare il comando'];
-    if ($stdin !== null) fwrite($pipes[0], $stdin);
+    if ($stdin !== null) {
+        // Dati grandi (es. lo zip di un aggiornamento): fwrite può scriverne solo una parte
+        for ($done = 0, $len = strlen($stdin); $done < $len; $done += $w) {
+            $w = fwrite($pipes[0], substr($stdin, $done, 1048576));
+            if ($w === false || $w === 0) break;
+        }
+    }
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]); fclose($pipes[1]);
     $err = stream_get_contents($pipes[2]); fclose($pipes[2]);

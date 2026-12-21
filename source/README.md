@@ -113,7 +113,19 @@ sudo bash sys-admin.sh pkg-install php8.4-intl php8.4-redis   # solo pacchetti p
 sudo bash sys-admin.sh mod-enable php 8.4 calendar     # attiva un modulo già installato
 sudo bash sys-admin.sh mod-enable apache headers
 sudo bash sys-admin.sh panel-update                    # rilancia install-panel.sh dalla cartella di origine
+sudo bash sys-admin.sh upload-check /root/source.zip   # controlla uno zip di aggiornamento (area di prova)
+sudo bash sys-admin.sh upload-summary                  # versione, file cambiati, script proposti
+sudo bash sys-admin.sh source-apply 03                 # applica: copia, rilancia 03-mail-server.sh, aggiorna il pannello
 ```
+
+**Aggiornamento da file zip** (Sistema → «Aggiornamento da file zip»): comprimi la cartella `source` (o il suo
+contenuto) e caricala, al massimo 64 MB. Lo zip viene controllato (niente percorsi assoluti o con `..`, niente
+collegamenti simbolici, deve contenere `panel/install-panel.sh` e `lib/common.sh`) e scompattato in un'area di prova
+(`/var/lib/server-setup-update`). Il pannello mostra la versione, i file nuovi o cambiati e gli script di installazione
+da rilanciare: sono proposti quelli cambiati dei componenti installati (02-06; lo script 01 di SSH e firewall non viene
+mai rilanciato da qui). Con «Applica aggiornamento»: copia di sicurezza della cartella di origine in
+`/var/backups/server-setup` (ultime 10), copia dei nuovi file (i file non presenti nello zip restano;
+`config/server.conf` non viene mai toccato), rilancio degli script scelti e aggiornamento del pannello.
 
 `install-panel.sh` ricorda la cartella da cui è stato lanciato (`/etc/server-setup/panel-source`). Per aggiornare
 il pannello dal pannello stesso basta copiare i nuovi file in quella cartella e premere «Aggiorna pannello» in
@@ -468,7 +480,7 @@ Funzioni:
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
 | Posta | domini con record DNS (DKIM incluso) e protocolli attivi, caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
-| Sistema | aggiornamento del pannello dalla cartella di origine (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
+| Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
 | Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
 
 Come è fatto:

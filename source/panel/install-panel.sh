@@ -44,7 +44,7 @@ ok "IP $PANEL_IP presente, porta $PANEL_PORT"
 # -----------------------------------------------------------------------------
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
-apt_install sudo openssl "php$PHP_VER-sqlite3"
+apt_install sudo openssl unzip "php$PHP_VER-sqlite3"
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"
@@ -135,7 +135,12 @@ php_admin_value[session.gc_maxlifetime] = 3600
 php_admin_value[error_log] = $DATA_DIR/php_error.log
 php_admin_flag[log_errors] = on
 php_admin_flag[display_errors] = off
-php_admin_flag[file_uploads] = off
+; Caricamenti: solo lo zip degli aggiornamenti (Sistema), al massimo 64 MB
+php_admin_flag[file_uploads] = on
+php_admin_value[upload_max_filesize] = 64M
+php_admin_value[post_max_size] = 70M
+php_admin_value[max_file_uploads] = 1
+php_admin_value[memory_limit] = 256M
 php_admin_value[max_execution_time] = 600
 CONF
 cat >/etc/systemd/system/server-panel.service <<CONF

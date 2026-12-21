@@ -216,7 +216,14 @@ case "$action" in
     sub="${1:-}"; shift || true
     RE_PKG='^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$'
     case "$sub" in
-      panel-source)    [[ $# -eq 0 ]] || fail "argomenti errati" ;;
+      panel-source|upload-summary|upload-discard)
+                       [[ $# -eq 0 ]] || fail "argomenti errati" ;;
+      upload-receive)  # lo zip arriva da stdin (al massimo 64 MB)
+        [[ $# -eq 0 ]] || fail "argomenti errati"
+        install -d -m 700 /var/lib/server-setup-update
+        head -c 67108865 >/var/lib/server-setup-update/upload.zip
+        [[ $(stat -c %s /var/lib/server-setup-update/upload.zip) -le 67108864 ]] || fail "lo zip supera i 64 MB"
+        set -- /var/lib/server-setup-update/upload.zip; sub=upload-check ;;
       modules-missing) [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
       mod-enable)
         if [[ "${1:-}" == php ]]; then [[ $# -eq 3 && "$2" =~ $RE_PHP && "$3" =~ ^[a-z0-9_]{1,40}$ ]] || fail "argomenti errati"
@@ -233,6 +240,7 @@ case "$action" in
     RE_PKG='^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$'
     case "${1:-}" in
       panel-update) [[ $# -eq 1 ]] || fail "argomenti errati" ;;
+      source-apply) for k in "${@:2}"; do [[ "$k" =~ ^0[2-6]$ ]] || fail "script non ammesso: $k"; done ;;
       pkg-install)  [[ $# -ge 2 && $# -le 31 ]] || fail "indica da 1 a 30 pacchetti"
                     for p in "${@:2}"; do [[ "$p" =~ $RE_PKG ]] || fail "pacchetto non ammesso: $p"; done ;;
       *) fail "operazione non ammessa: ${1:-}" ;;
