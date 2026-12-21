@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.7.0**
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.8.0**
 
 ---
 
@@ -48,7 +48,7 @@ Sul server:
 | `06-dns-server.sh` | PowerDNS autorevole su MariaDB |
 | `add-site.sh` / `site-ctl.sh` | crea/aggiorna siti; sospendi, riattiva, elimina, moduli richiesti |
 | `db-admin.sh` | database e utenti MariaDB, accesso remoto, database di sistema |
-| `mail-admin.sh` | domini, caselle, alias |
+| `mail-admin.sh` | domini, caselle, alias, protocolli, risponditore automatico |
 | `ftp-admin.sh` | account FTP |
 | `docker-admin.sh` | container, app Compose, console comandi |
 | `dns-admin.sh` | zone e record |
@@ -75,7 +75,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → **0.7.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → **0.8.0**.
 
 ## 6. Decisioni per area
 
@@ -105,6 +105,25 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Disattivazione manuale**: un account disattivato a mano non scade e non viene mai eliminato in automatico.
 - SFTP con chiave pubblica facoltativo (`FTP_SFTP`).
 - Eliminando un sito si eliminano i suoi account FTP.
+
+### Posta
+- Postfix + Dovecot su MariaDB; Dovecot 2.3 (Debian 12) e 2.4 (Debian 13) con configurazioni separate nello script.
+- **POP3** sempre installato e attivo (110/995, solo cifrato); `MAIL_ENABLE_POP3="no"` lo spegne per tutti.
+- **Protocolli**: per dominio quelli attivi (`imap`, `pop3`, `smtp`), per casella quelli esclusi. Effettivi = dominio
+  meno esclusi. «SMTP» significa invio con utente e password; la ricezione è sempre attiva. I domini nuovi
+  partono con tutti i protocolli. Controllo fatto al login da Dovecot.
+- **Risponditore automatico** con Sieve `vacation`, gestito **solo dall'amministratore** dal pannello (nessuna
+  gestione da parte degli utenti per ora, niente ManageSieve):
+  - periodi con data e ora (ora del server), **non sovrapponibili**;
+  - modalità **per periodo**: solo alla prima email di ogni mittente nel periodo, oppure a ogni email;
+  - regole per mittente: indirizzo esatto → dominio `@miaposta.it` (sottodomini compresi) → primo livello `*.it`
+    → generico `*`; vale la più precisa;
+  - risposta in **testo semplice**, oggetto per regola (vuoto = «Re: oggetto originale»), mittente = la casella;
+  - il filtro guarda il mittente reale (busta), si risponde anche alla posta arrivata tramite alias;
+  - attivazione e disattivazione automatiche (lo script confronta l'ora a ogni messaggio, in UTC);
+    reset dei mittenti a ogni nuovo periodo (identificativo per periodo, inizio e modalità);
+  - non risponde a mailing list, messaggi automatici, avvisi di mancata consegna.
+- Aggiornamento di un server esistente: rilanciare `03-mail-server.sh`.
 
 ### Docker
 - Console comandi nel pannello, con elenco di comandi ammessi e timeout di 60 secondi.
@@ -162,3 +181,4 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 | 0.6.0 | nuovo sito: controllo campi, dati conservati, scelta dominio; colonna Database; moduli richiesti |
 | 0.7.0 | voce Sistema: aggiornamento pannello, database di sistema, moduli mancanti e pacchetti |
 | 0.7.0 | (nessuna modifica al codice) creato DECISIONI.MD; avviato il repository git locale |
+| 0.8.0 | posta: POP3, protocolli per dominio e casella, risponditore automatico con periodi e regole per mittente |

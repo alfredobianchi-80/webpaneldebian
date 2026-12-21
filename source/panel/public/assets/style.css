@@ -114,3 +114,5 @@ input.invalid, select.invalid, textarea.invalid { border-color: #dc2626; box-sha
 .form-errors ul { margin: 6px 0 0; padding-left: 20px; }
 .badge.run { background: #dbeafe; color: #1e40af; }
 .badge.err { background: var(--errbg); color: #b91c1c; }
+table.rules td { vertical-align: top; }
+table.rules textarea { width: 100%; min-width: 260px; }

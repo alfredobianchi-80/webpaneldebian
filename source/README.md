@@ -218,7 +218,8 @@ disattiva la verifica del certificato. Per tornare indietro: `DB_REMOTE="no"` e 
 ## Script 3: posta
 
 - Postfix con domini, caselle e alias letti da MariaDB (database `mailserver`, utente in sola lettura `mailuser`).
-- Dovecot per IMAP (143/993), opzionalmente POP3, consegna via LMTP e autenticazione SMTP.
+- Dovecot per IMAP (143/993) e POP3 (110/995, spegnibile per tutti con `MAIL_ENABLE_POP3="no"`), consegna via LMTP
+  e autenticazione SMTP.
   Debian 13 usa Dovecot 2.4 (sintassi nuova), Debian 12 la 2.3: lo script scrive la configurazione giusta.
 - Invio dai client sulle porte 587 (STARTTLS) e 465 (SSL), solo autenticati e solo con il proprio indirizzo o un suo alias.
 - **Quote per casella** (`quota_mb` nel database, 0 = illimitata), applicate da Dovecot con il driver `count`.
@@ -229,6 +230,18 @@ disattiva la verifica del certificato. Per tornare indietro: `DB_REMOTE="no"` e 
 - Firma DKIM con OpenDKIM: ogni dominio ha la sua chiave (selettore `DKIM_SELECTOR`, default `mail`),
   creata in automatico da `mail-admin.sh domain-add`. OpenDKIM verifica anche le firme della posta in arrivo.
 - Certificato Let's Encrypt per `MAIL_HOSTNAME` (con `MAIL_SSL="yes"`); se non è ottenibile usa quello autofirmato e si può rilanciare.
+- **Protocolli per dominio e per casella**: ogni dominio ha i suoi protocolli attivi (`imap`, `pop3`, `smtp` = invio
+  con utente e password) e ogni casella può escluderne alcuni. Il controllo è fatto al login da Dovecot, quindi vale
+  per i client di posta e per l'invio. La ricezione è sempre attiva (per non ricevere si disattiva la casella).
+- **Risponditore automatico** con Sieve (`dovecot-sieve`): per ogni casella uno o più periodi con data e ora di inizio
+  e fine (non sovrapposti), in cui rispondere solo alla prima email di ogni mittente o a tutte. Per ogni periodo una o
+  più risposte in base al mittente: indirizzo esatto (`io@miaposta.it`), dominio con i sottodomini (`@miaposta.it`),
+  dominio di primo livello (`*.it`) o tutti (`*`); vale la regola più precisa. Il risponditore si accende e si spegne
+  da solo agli orari indicati e a ogni nuovo periodo l'elenco dei mittenti a cui ha già risposto riparte da zero.
+  Non risponde a mailing list, messaggi automatici e avvisi di mancata consegna. Lo script Sieve della casella
+  (`/var/vmail/<dominio>/<utente>/sieve/autoreply.sieve`) è scritto da `mail-admin.sh`: non va modificato a mano.
+- Per aggiornare un server già installato rilancia `03-mail-server.sh`: aggiunge le nuove colonne e tabelle del
+  database, installa `dovecot-pop3d` e `dovecot-sieve` e riscrive la configurazione di Dovecot.
 
 ### Gestire la posta
 
@@ -238,6 +251,9 @@ sudo bash mail-admin.sh user-add info@esempio.it          # chiede la password (
 sudo bash mail-admin.sh user-passwd info@esempio.it
 sudo bash mail-admin.sh alias-add vendite@esempio.it info@esempio.it
 sudo bash mail-admin.sh alias-add @esempio.it info@esempio.it   # catch-all
+sudo bash mail-admin.sh domain-protocols esempio.it imap,smtp   # niente POP3 per il dominio
+sudo bash mail-admin.sh user-protocols info@esempio.it smtp     # la casella non può inviare
+sudo bash mail-admin.sh autoreply-list info@esempio.it          # periodi del risponditore
 sudo bash mail-admin.sh user-list esempio.it
 sudo bash mail-admin.sh user-quota info@esempio.it 2048      # quota 2 GB (0 = illimitata)
 sudo bash mail-admin.sh quota esempio.it                     # spazio usato e quota
@@ -451,7 +467,7 @@ Funzioni:
 | Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
-| Posta | domini con record DNS (DKIM incluso), caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), alias e catch-all |
+| Posta | domini con record DNS (DKIM incluso) e protocolli attivi, caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | Sistema | aggiornamento del pannello dalla cartella di origine (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
 | Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
 

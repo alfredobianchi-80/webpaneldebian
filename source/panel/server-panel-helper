@@ -109,12 +109,12 @@ case "$action" in
   mail-domain-list)
     mariadb -N -B "$MAIL_DB" -e "SELECT d.name, d.active,
       (SELECT COUNT(*) FROM virtual_users u WHERE u.domain_id=d.id),
-      (SELECT COUNT(*) FROM virtual_aliases a WHERE a.domain_id=d.id), d.created
+      (SELECT COUNT(*) FROM virtual_aliases a WHERE a.domain_id=d.id), d.created, IF(d.protocols='','-',d.protocols)
       FROM virtual_domains d ORDER BY d.name" ;;
 
   mail-user-list)
     [[ $# -eq 1 ]] || fail "uso: mail-user-list <dominio>"; chk "$RE_DOMAIN" "$1" dominio
-    mariadb -N -B "$MAIL_DB" -e "SELECT u.email, u.quota_mb, u.active, u.created
+    mariadb -N -B "$MAIL_DB" -e "SELECT u.email, u.quota_mb, u.active, u.created, IF(u.deny_protocols='','-',u.deny_protocols)
       FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id
       WHERE d.name='$1' ORDER BY u.email" ;;
 
@@ -143,6 +143,18 @@ case "$action" in
                                   [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email ;;
       user-quota)                 [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
                                   [[ "$2" =~ ^[0-9]{1,7}$ ]] || fail "quota non valida" ;;
+      domain-protocols)           [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" dominio
+                                  [[ "$2" =~ ^(none|[a-z0-9]{1,8}(,[a-z0-9]{1,8}){0,5})$ ]] || fail "elenco di protocolli non valido" ;;
+      user-protocols)             [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
+                                  if [[ $# -eq 2 ]]; then [[ "$2" =~ ^(none|[a-z0-9]{1,8}(,[a-z0-9]{1,8}){0,5})$ ]] || fail "elenco di protocolli non valido"
+                                  else set -- "$1" --tsv; fi ;;
+      autoreply-list)             [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email; set -- "$1" --tsv ;;
+      autoreply-show|autoreply-del)
+                                  [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
+                                  [[ "$2" =~ ^[0-9]{1,10}$ ]] || fail "periodo non valido" ;;
+      autoreply-save)             # i dati del periodo arrivano da stdin (vedi mail-admin.sh)
+                                  [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
+                                  [[ $# -eq 1 || "$2" =~ ^[0-9]{1,10}$ ]] || fail "periodo non valido" ;;
       alias-add|alias-del)        [[ $# -eq 2 ]] || fail "argomenti errati"
                                   [[ "$1" =~ ^@ ]] && chk "$RE_DOMAIN" "${1#@}" origine || chk "$RE_EMAIL" "$1" origine
                                   chk "$RE_EMAIL" "$2" destinazione ;;

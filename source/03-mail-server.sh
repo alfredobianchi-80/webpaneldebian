@@ -38,8 +38,9 @@ echo "$MAIL_HOSTNAME" >/etc/mailname
 is_installed mariadb-server || apt_install mariadb-server mariadb-client
 systemctl enable --now mariadb >/dev/null 2>&1
 
-pkgs=(postfix postfix-mysql dovecot-core dovecot-imapd dovecot-lmtpd dovecot-mysql ssl-cert)
-is_yes "${MAIL_ENABLE_POP3:-no}" && pkgs+=(dovecot-pop3d)
+# dovecot-pop3d sempre installato: POP3 si attiva per dominio e per casella
+# dovecot-sieve: risponditore automatico (Sieve "vacation") alla consegna
+pkgs=(postfix postfix-mysql dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve ssl-cert)
 apt_install "${pkgs[@]}"
 DOVECOT_VER="$(dovecot --version | awk '{print $1}')"; DOVECOT_VER="${DOVECOT_VER%%-*}"
 ok "Postfix $(postconf -h mail_version) e Dovecot $DOVECOT_VER installati"
@@ -79,6 +80,31 @@ CREATE TABLE IF NOT EXISTS virtual_aliases (
 -- Installazioni precedenti alla gestione delle quote
 ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS
   quota_mb INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 = illimitata' AFTER password;
+-- Protocolli: quelli attivi per il dominio e quelli esclusi per la singola casella
+-- (imap, pop3, smtp = invio con autenticazione; la ricezione è sempre attiva)
+ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS
+  protocols VARCHAR(64) NOT NULL DEFAULT 'imap,pop3,smtp' AFTER name;
+ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS
+  deny_protocols VARCHAR(64) NOT NULL DEFAULT '' AFTER quota_mb;
+-- Risponditore automatico: periodi (orari del server) e regole per mittente
+CREATE TABLE IF NOT EXISTS autoreply_periods (
+  id       INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id  INT UNSIGNED NOT NULL,
+  start_at DATETIME NOT NULL,
+  end_at   DATETIME NOT NULL,
+  mode     ENUM('first','all') NOT NULL DEFAULT 'first' COMMENT 'first = solo alla prima email del mittente',
+  created  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES virtual_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS autoreply_rules (
+  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  period_id  INT UNSIGNED NOT NULL,
+  match_type ENUM('address','domain','tld','all') NOT NULL,
+  pattern    VARCHAR(255) NOT NULL DEFAULT '',
+  subject    VARCHAR(255) NOT NULL DEFAULT '',
+  body       TEXT NOT NULL,
+  FOREIGN KEY (period_id) REFERENCES autoreply_periods(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 SQL
 
 # Utente in sola lettura per Postfix e Dovecot (password generata una volta sola)
@@ -210,7 +236,7 @@ ok "Postfix configurato"
 step "6/9 Dovecot $DOVECOT_VER"
 # -----------------------------------------------------------------------------
 backup_file /etc/dovecot/dovecot.conf
-protocols="imap lmtp"; is_yes "${MAIL_ENABLE_POP3:-no}" && protocols="imap pop3 lmtp"
+protocols="imap lmtp"; is_yes "${MAIL_ENABLE_POP3:-yes}" && protocols="imap pop3 lmtp"
 # Senza IPv6 Dovecot non parte se prova ad ascoltare anche su "::"
 listen="*, ::"; [[ -e /proc/net/if_inet6 ]] || listen="*"
 HOME_SQL="CONCAT('$VMAIL_DIR/', SUBSTRING_INDEX(email,'@',-1), '/', SUBSTRING_INDEX(email,'@',1))"
@@ -293,7 +319,7 @@ if [[ "$DOVECOT_VER" == 2.3* ]]; then
 driver = mysql
 connect = host=127.0.0.1 dbname=$MAIL_DB_NAME user=$MAIL_DB_USER password=$MAIL_DB_PASS
 default_pass_scheme = SHA512-CRYPT
-password_query = SELECT u.email AS user, u.password FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE u.email='%u' AND u.active=1 AND d.active=1
+password_query = SELECT u.email AS user, u.password FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE u.email='%u' AND u.active=1 AND d.active=1 AND FIND_IN_SET('%s', d.protocols) > 0 AND FIND_IN_SET('%s', u.deny_protocols) = 0
 user_query = SELECT $VMAIL_UID AS uid, $VMAIL_GID AS gid, $HOME_SQL AS home, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM virtual_users WHERE email='%u' AND active=1
 iterate_query = SELECT email AS user FROM virtual_users WHERE active=1
 CONF
@@ -322,6 +348,17 @@ CONF
     echo "  quota_status_success = DUNNO"
     echo "  quota_status_nouser = DUNNO"
     echo "  quota_status_overquota = \"552 5.2.2 Mailbox is full\""
+    echo "}"
+    echo
+    echo "# Risponditore automatico: script Sieve della casella, scritto da mail-admin.sh"
+    echo "protocol lmtp {"
+    echo "  mail_plugins = \$mail_plugins sieve"
+    echo "}"
+    echo "plugin {"
+    echo "  sieve = file:~/sieve;active=~/.dovecot.sieve"
+    echo "  sieve_extensions = +vacation-seconds"
+    echo "  sieve_vacation_min_period = 0"
+    echo "  sieve_vacation_max_period = 3650d"
     echo "}"
     echo
     echo "passdb {"
@@ -368,6 +405,23 @@ else
     echo "quota_status_nouser = DUNNO"
     echo "quota_status_overquota = \"552 5.2.2 Mailbox is full\""
     echo
+    echo "# Risponditore automatico: script Sieve della casella, scritto da mail-admin.sh"
+    echo "protocol lmtp {"
+    echo "  mail_plugins {"
+    echo "    sieve = yes"
+    echo "  }"
+    echo "}"
+    echo "sieve_script personal {"
+    echo "  driver = file"
+    echo "  path = ~/sieve"
+    echo "  active_path = ~/.dovecot.sieve"
+    echo "}"
+    echo "sieve_extensions {"
+    echo "  vacation-seconds = yes"
+    echo "}"
+    echo "sieve_vacation_min_period = 0"
+    echo "sieve_vacation_max_period = 3650d"
+    echo
     echo "sql_driver = mysql"
     echo "mysql 127.0.0.1 {"
     echo "  user = $MAIL_DB_USER"
@@ -376,7 +430,7 @@ else
     echo "}"
     echo
     echo "passdb sql {"
-    echo "  query = SELECT u.email AS user, u.password FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE u.email='%{user}' AND u.active=1 AND d.active=1"
+    echo "  query = SELECT u.email AS user, u.password FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE u.email='%{user}' AND u.active=1 AND d.active=1 AND FIND_IN_SET('%{protocol}', d.protocols) > 0 AND FIND_IN_SET('%{protocol}', u.deny_protocols) = 0"
     echo "}"
     echo "userdb sql {"
     echo "  query = SELECT $VMAIL_UID AS uid, $VMAIL_GID AS gid, $HOME_SQL AS home, IF(quota_mb>0, CONCAT(quota_mb, 'M'), 'unlimited') AS quota_storage_size FROM virtual_users WHERE email='%{user}' AND active=1"
@@ -447,7 +501,7 @@ fi
 step "8/9 Firewall e fail2ban"
 # -----------------------------------------------------------------------------
 if command -v ufw &>/dev/null && [[ "$(ufw status)" == *"Status: active"* ]]; then
-  ports="25 465 587 143 993"; is_yes "${MAIL_ENABLE_POP3:-no}" && ports="$ports 110 995"
+  ports="25 465 587 143 993"; is_yes "${MAIL_ENABLE_POP3:-yes}" && ports="$ports 110 995"
   for p in $ports; do ufw allow "$p/tcp" comment "Mail" >/dev/null; done
   ok "Porte aperte: $ports"
 fi
@@ -476,7 +530,8 @@ ip="$(primary_ip)"
 cat <<SUM
 
   Server:  $MAIL_HOSTNAME   (IP ${ip:-?})
-  Client:  IMAP $MAIL_HOSTNAME:993 (SSL)  |  SMTP $MAIL_HOSTNAME:587 (STARTTLS) o 465 (SSL)
+  Client:  IMAP $MAIL_HOSTNAME:993 (SSL)  |  POP3 $MAIL_HOSTNAME:995 (SSL)
+           SMTP $MAIL_HOSTNAME:587 (STARTTLS) o 465 (SSL)
            nome utente = indirizzo email completo
 
   Prossimi passi:

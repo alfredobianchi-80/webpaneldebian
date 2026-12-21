@@ -19,6 +19,23 @@
 #   alias-list   [dominio]
 #   dns          <dominio>                record DNS da creare (MX, SPF, DKIM, DMARC)
 #   dkim-check   <dominio>                verifica che il record DKIM pubblicato sia giusto
+#
+# Protocolli (imap, pop3, smtp = invio autenticato; la ricezione è sempre attiva):
+#   domain-protocols <dominio> [elenco|none]   mostra o imposta i protocolli del dominio
+#                                              (es. imap,pop3,smtp)
+#   user-protocols   <email> [esclusi|none]    mostra o imposta i protocolli esclusi per
+#                                              la casella (es. pop3,smtp)
+#
+# Risponditore automatico (periodi con data e ora, regole per mittente):
+#   autoreply-list   <email> [--tsv]          periodi e regole
+#   autoreply-show   <email> <id>             periodo con le regole (formato per il pannello)
+#   autoreply-save   <email> [id]             crea (o sostituisce) un periodo leggendo da stdin:
+#        prima riga:  INIZIO<TAB>FINE<TAB>first|all    (date "AAAA-MM-GG HH:MM", ora del server;
+#                     first = una risposta per mittente nel periodo, all = a ogni email)
+#        altre righe: MITTENTE<TAB>OGGETTO in base64 ("-" = oggetto originale)<TAB>TESTO in base64
+#                     MITTENTE: io@miaposta.it | @miaposta.it (anche sottodomini) | *.it | *
+#   autoreply-del    <email> <id>             elimina un periodo
+#   autoreply-apply  [email]                  rigenera lo script Sieve (tutte le caselle se vuoto)
 # =============================================================================
 
 BASE="$(dirname "$(readlink -f "$0")")"
@@ -31,7 +48,7 @@ source "$BASE/lib/mail.sh"
 DB="${MAIL_DB_NAME:-mailserver}"
 VMAIL_DIR="${VMAIL_DIR:-/var/vmail}"
 
-usage() { sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 sql()   { mariadb -N -B "$DB" -e "$1"; }
 
 valid_domain() { [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]]; }
@@ -61,12 +78,134 @@ read_password() {
 hash_password() { doveadm pw -s SHA512-CRYPT -p "$1"; }
 
 cmd="${1:-help}"; shift || true
+TSV=no; args=()
+for a in "$@"; do if [[ "$a" == --tsv ]]; then TSV=yes; else args+=("$a"); fi; done
+set -- "${args[@]}"
 a1="${1:-}"; a1="${a1,,}"
 a2="${2:-}"; a2="${a2,,}"
-# Gli argomenti finiscono in query SQL: ammessi solo caratteri da indirizzo email
+# Gli argomenti finiscono in query SQL: ammessi solo caratteri da indirizzo email (e la virgola degli elenchi)
 for a in "$a1" "$a2"; do
-  [[ -z "$a" || "$a" =~ ^[a-z0-9._%+@-]+$ ]] || die "Carattere non ammesso in: $a"
+  [[ -z "$a" || "$a" =~ ^[a-z0-9._%+@,-]+$ ]] || die "Carattere non ammesso in: $a"
 done
+
+PROTOCOLS="imap pop3 smtp"
+# Elenco di protocolli normalizzato (imap,pop3,smtp nell'ordine standard); "none" = nessuno
+proto_list() {
+  local in="$1" p out=()
+  [[ "$in" == none ]] && { echo ""; return; }
+  for p in ${in//,/ }; do [[ " $PROTOCOLS " == *" $p "* ]] || die "Protocollo sconosciuto: $p (ammessi: ${PROTOCOLS// /, })"; done
+  for p in $PROTOCOLS; do [[ ",$in," == *",$p,"* ]] && out+=("$p"); done
+  local IFS=,; echo "${out[*]}"
+}
+user_id() {
+  local id; id="$(sql "SELECT id FROM virtual_users WHERE email='$1'")"
+  [[ -n "$id" ]] || die "$1 non esiste"
+  echo "$id"
+}
+need_schema() {
+  [[ -n "$(sql "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='autoreply_rules'")" ]] \
+    || die "Database della posta da aggiornare: rilancia 03-mail-server.sh"
+}
+
+# ---------- Risponditore automatico (Sieve) ----------------------------------
+# Stringa Sieve tra virgolette
+sieve_str() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
+# Testo scritto dall'utente: con l'estensione variables "${" verrebbe espanso, quindi
+# diventa "${dollaro}{" (la variabile dollaro vale "$")
+sieve_txt() { local s="${1//\$\{/\$\{dollaro\}\{}"; sieve_str "$s"; }
+# Mittente scritto dall'utente -> tipo<TAB>valore
+parse_sender() {
+  local m="${1,,}" v
+  m="${m//[[:space:]]/}"
+  if [[ -z "$m" || "$m" == "*" ]]; then printf 'all\t*\n'
+  elif [[ "$m" =~ ^\*\.([a-z0-9-]+(\.[a-z0-9-]+)*)$ ]]; then printf 'tld\t%s\n' "${BASH_REMATCH[1]}"
+  elif [[ "$m" == @* ]] && v="${m#@}" && valid_domain "$v"; then printf 'domain\t%s\n' "$v"
+  elif valid_email "$m"; then printf 'address\t%s\n' "$m"
+  else return 1; fi
+}
+sender_label() {
+  case "$1" in all) echo "*" ;; tld) echo "*.$2" ;; domain) echo "@$2" ;; *) echo "$2" ;; esac
+}
+# Scrive (o toglie) lo script Sieve della casella
+autoreply_apply() {
+  local email="$1" uid dom loc home f now
+  uid="$(user_id "$email")"; dom="${email#*@}"; loc="${email%@*}"
+  home="$VMAIL_DIR/$dom/$loc"; f="$home/sieve/autoreply.sieve"
+  now="$(date +%s)"
+  local -a periods=()
+  mapfile -t periods < <(sql "SELECT id, UNIX_TIMESTAMP(start_at), UNIX_TIMESTAMP(end_at), mode FROM autoreply_periods
+                               WHERE user_id=$uid AND end_at > NOW() ORDER BY start_at")
+  if [[ ${#periods[@]} -eq 0 ]]; then
+    rm -f "$home/.dovecot.sieve" "$f" "${f%.sieve}.svbin"
+    return 0
+  fi
+  local addrs a; addrs="$(sieve_str "$email")"
+  while read -r a; do [[ -n "$a" ]] && addrs+=", $(sieve_str "$a")"; done \
+    < <(sql "SELECT DISTINCT source FROM virtual_aliases WHERE destination='$email' AND active=1 AND source NOT LIKE '@%'")
+  install -d -m 700 -o vmail -g vmail "$home" "$home/sieve"
+  {
+    echo "# Risponditore automatico di $email"
+    echo "# Generato da mail-admin.sh il $(date '+%F %T'): non modificare a mano, usa il pannello o mail-admin.sh"
+    echo 'require ["vacation", "vacation-seconds", "date", "relational", "envelope", "variables"];'
+    echo 'set "dollaro" "$";'
+    echo '# Oggetto del messaggio ricevuto, per le risposte senza oggetto proprio ("Re: ...")'
+    echo 'set "oggetto" "";'
+    # shellcheck disable=SC2016
+    echo 'if header :matches "subject" "*" { set "oggetto" "${1}"; }'
+    local first=yes line id st en mode s e days period_opts kw
+    for line in "${periods[@]}"; do
+      IFS=$'\t' read -r id st en mode <<<"$line"
+      s="$(date -u -d "@$st" +%FT%T)"; e="$(date -u -d "@$en" +%FT%T)"
+      if [[ $mode == all ]]; then period_opts=":seconds 0"
+      else days=$(( (en - st) / 86400 + 2 )); (( days > 3650 )) && days=3650; period_opts=":days $days"; fi
+      kw=elsif; [[ $first == yes ]] && kw=if; first=no
+      echo
+      echo "# Periodo $id: $(date -d "@$st" '+%F %H:%M') - $(date -d "@$en" '+%F %H:%M') (ora del server)"
+      echo "$kw allof(currentdate :zone \"+0000\" :value \"ge\" \"iso8601\" \"$s\","
+      echo "         currentdate :zone \"+0000\" :value \"lt\" \"iso8601\" \"$e\") {"
+      local rfirst=yes rline type pat subj body cond rkw
+      while IFS=$'\t' read -r type pat subj body; do
+        [[ -n "$type" ]] || continue
+        [[ "$subj" == - ]] && subj="" || subj="$(base64 -d <<<"$subj" 2>/dev/null | tr -d '\r\n')"
+        body="$(base64 -d <<<"$body" 2>/dev/null | tr -d '\r')"
+        case "$type" in
+          address) cond="envelope :all :comparator \"i;ascii-casemap\" :is \"from\" $(sieve_str "$pat")" ;;
+          domain)  cond="anyof(envelope :domain :comparator \"i;ascii-casemap\" :is \"from\" $(sieve_str "$pat"), envelope :domain :comparator \"i;ascii-casemap\" :matches \"from\" $(sieve_str "*.$pat"))" ;;
+          tld)     cond="envelope :domain :comparator \"i;ascii-casemap\" :matches \"from\" $(sieve_str "*.$pat")" ;;
+          *)       cond="" ;;
+        esac
+        if [[ -z "$cond" ]]; then
+          if [[ $rfirst == yes ]]; then rkw="  if true"; else rkw="  else"; fi
+          echo "$rkw {"
+        else
+          if [[ $rfirst == yes ]]; then rkw="  if"; else rkw="  elsif"; fi
+          echo "$rkw $cond {"
+        fi
+        # :handle diverso per ogni periodo, inizio e modalità: l'elenco dei mittenti già serviti riparte da zero
+        printf '    vacation %s :handle %s :from %s :addresses [%s]' "$period_opts" "$(sieve_str "p$id-$st-$mode")" "$(sieve_str "$email")" "$addrs"
+        # shellcheck disable=SC2016
+        if [[ -n "$subj" ]]; then printf ' :subject %s' "$(sieve_txt "$subj")"; else printf ' :subject "Re: ${oggetto}"'; fi
+        printf '\n      %s;\n  }\n' "$(sieve_txt "$body")"
+        rfirst=no
+        [[ -z "$cond" ]] && break   # la regola generica è sempre l'ultima
+      done < <(sql "SELECT match_type, pattern, IF(subject='','-',REPLACE(TO_BASE64(subject),'\n','')), REPLACE(TO_BASE64(body),'\n','')
+                    FROM autoreply_rules WHERE period_id=$id
+                    ORDER BY FIELD(match_type,'address','domain','tld','all'),
+                             LENGTH(pattern)-LENGTH(REPLACE(pattern,'.','')) DESC, id")
+      echo "}"
+    done
+  } >"$f.tmp"
+  chown vmail:vmail "$f.tmp"; chmod 600 "$f.tmp"; mv -f "$f.tmp" "$f"
+  local out
+  # sievec come root (deve leggere la configurazione di Dovecot), poi il compilato passa a vmail
+  if ! out="$(sievec "$f" 2>&1)"; then
+    rm -f "$home/.dovecot.sieve"
+    die "Script del risponditore non valido: $out"
+  fi
+  chown vmail:vmail "${f%.sieve}.svbin" 2>/dev/null || true
+  ln -sfn sieve/autoreply.sieve "$home/.dovecot.sieve"
+  chown -h vmail:vmail "$home/.dovecot.sieve"
+}
 
 case "$cmd" in
   domain-add)
@@ -86,7 +225,7 @@ case "$cmd" in
     if dkim_enabled; then dkim_del_domain "$a1"; dkim_reload; fi
     ok "Dominio $a1 eliminato. I messaggi restano in $VMAIL_DIR/$a1" ;;
   domain-list)
-    mariadb -t "$DB" -e "SELECT d.name AS dominio, d.active AS attivo,
+    mariadb -t "$DB" -e "SELECT d.name AS dominio, d.active AS attivo, d.protocols AS protocolli,
       (SELECT COUNT(*) FROM virtual_users u WHERE u.domain_id=d.id) AS caselle,
       (SELECT COUNT(*) FROM virtual_aliases a WHERE a.domain_id=d.id) AS alias
       FROM virtual_domains d ORDER BY d.name" ;;
@@ -130,7 +269,7 @@ case "$cmd" in
     done ;;
   user-list)
     where=""; [[ -n "$a1" ]] && where="WHERE d.name='$a1'"
-    mariadb -t "$DB" -e "SELECT u.email, u.quota_mb AS quota_mb, u.active AS attivo, u.created AS creato
+    mariadb -t "$DB" -e "SELECT u.email, u.quota_mb AS quota_mb, u.active AS attivo, u.deny_protocols AS esclusi, u.created AS creato
       FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id $where ORDER BY u.email" ;;
 
   alias-add)
@@ -157,6 +296,124 @@ case "$cmd" in
       ok "Record DKIM di $a1 corretto"
     else
       die "Record DKIM di $a1 mancante o diverso: controlla con 'mail-admin.sh dns $a1'"
+    fi ;;
+
+  domain-protocols)
+    need "$a1"; did="$(domain_id "$a1")"
+    if [[ -n "$a2" ]]; then
+      list="$(proto_list "$a2")"
+      sql "UPDATE virtual_domains SET protocols='$list' WHERE id=$did"
+      ok "$a1: protocolli ${list:-nessuno}"
+    else
+      sql "SELECT protocols FROM virtual_domains WHERE id=$did"
+    fi ;;
+  user-protocols)
+    need "$a1"; uid="$(user_id "$a1")"
+    if [[ -n "$a2" ]]; then
+      list="$(proto_list "$a2")"
+      sql "UPDATE virtual_users SET deny_protocols='$list' WHERE id=$uid"
+      ok "$a1: protocolli esclusi ${list:-nessuno}"
+    fi
+    IFS=$'\t' read -r dp up < <(sql "SELECT d.protocols, u.deny_protocols FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE u.id=$uid")
+    eff=(); for p in $PROTOCOLS; do [[ ",$dp," == *",$p,"* && ",$up," != *",$p,"* ]] && eff+=("$p"); done
+    if [[ $TSV == yes ]]; then printf '%s\t%s\t%s\n' "${dp:--}" "${up:--}" "$(IFS=,; echo "${eff[*]:--}")"
+    elif [[ -z "$a2" ]]; then
+      echo "Dominio:  ${dp:-nessuno}"; echo "Esclusi:  ${up:-nessuno}"; echo "Attivi:   $(IFS=,; echo "${eff[*]:-nessuno}")"
+    fi ;;
+
+  autoreply-list)
+    need "$a1"; need_schema; uid="$(user_id "$a1")"
+    while IFS=$'\t' read -r id st en mode state n; do
+      [[ -n "$id" ]] || continue
+      if [[ $TSV == yes ]]; then printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$st" "$en" "$mode" "$state" "$n"
+      else
+        printf 'Periodo %s: %s -> %s  [%s, %s]\n' "$id" "$st" "$en" "$([[ $mode == all ]] && echo "a ogni email" || echo "solo alla prima email")" "$state"
+        while IFS=$'\t' read -r type pat subj; do
+          printf '   %-28s oggetto: %s\n' "$(sender_label "$type" "$pat")" "${subj:-Re: <oggetto originale>}"
+        done < <(sql "SELECT match_type, pattern, subject FROM autoreply_rules WHERE period_id=$id
+                      ORDER BY FIELD(match_type,'address','domain','tld','all'), id")
+      fi
+    done < <(sql "SELECT p.id, DATE_FORMAT(p.start_at,'%Y-%m-%d %H:%i'), DATE_FORMAT(p.end_at,'%Y-%m-%d %H:%i'), p.mode,
+                  IF(p.end_at <= NOW(), 'concluso', IF(p.start_at <= NOW(), 'attivo', 'programmato')),
+                  (SELECT COUNT(*) FROM autoreply_rules r WHERE r.period_id=p.id)
+                  FROM autoreply_periods p WHERE p.user_id=$uid ORDER BY p.start_at") ;;
+
+  autoreply-show)
+    need "$a1"; need "$a2"; need_schema; uid="$(user_id "$a1")"
+    [[ "$a2" =~ ^[0-9]+$ ]] || die "Periodo non valido: $a2"
+    row="$(sql "SELECT id, DATE_FORMAT(start_at,'%Y-%m-%d %H:%i'), DATE_FORMAT(end_at,'%Y-%m-%d %H:%i'), mode FROM autoreply_periods WHERE id=$a2 AND user_id=$uid")"
+    [[ -n "$row" ]] || die "Periodo $a2 non trovato per $a1"
+    printf 'period\t%s\n' "$row"
+    while IFS=$'\t' read -r type pat subj body; do
+      printf 'rule\t%s\t%s\t%s\n' "$(sender_label "$type" "$pat")" "$subj" "$body"
+    done < <(sql "SELECT match_type, pattern, IF(subject='','-',REPLACE(TO_BASE64(subject),'\n','')), REPLACE(TO_BASE64(body),'\n','')
+                  FROM autoreply_rules WHERE period_id=$a2 ORDER BY FIELD(match_type,'address','domain','tld','all'), id") ;;
+
+  autoreply-save)
+    need "$a1"; need_schema; uid="$(user_id "$a1")"
+    pid=""; if [[ -n "$a2" ]]; then
+      [[ "$a2" =~ ^[0-9]+$ && -n "$(sql "SELECT id FROM autoreply_periods WHERE id=$a2 AND user_id=$uid")" ]] || die "Periodo $a2 non trovato per $a1"
+      pid="$a2"
+    fi
+    IFS=$'\t' read -r start end mode || die "Dati mancanti: prima riga INIZIO<TAB>FINE<TAB>first|all"
+    re_dt='^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$'
+    [[ "$start" =~ $re_dt ]] && date -d "$start" &>/dev/null || die "Data di inizio non valida: $start (AAAA-MM-GG HH:MM)"
+    [[ "$end" =~ $re_dt ]] && date -d "$end" &>/dev/null || die "Data di fine non valida: $end (AAAA-MM-GG HH:MM)"
+    (( $(date -d "$end" +%s) > $(date -d "$start" +%s) )) || die "La fine deve essere dopo l'inizio"
+    [[ "$mode" =~ ^(first|all)$ ]] || die "Modalità non valida: $mode (first o all)"
+    overlap="$(sql "SELECT CONCAT(DATE_FORMAT(start_at,'%d/%m/%Y %H:%i'),' - ',DATE_FORMAT(end_at,'%d/%m/%Y %H:%i'))
+                    FROM autoreply_periods WHERE user_id=$uid AND id<>${pid:-0}
+                    AND start_at < '$end' AND end_at > '$start' LIMIT 1")"
+    [[ -z "$overlap" ]] || die "Il periodo si sovrappone a quello del $overlap"
+    rules=(); seen=" "
+    while IFS=$'\t' read -r sender subj body; do
+      [[ -n "$sender$subj$body" ]] || continue
+      [[ "$subj" == - ]] && subj=""
+      [[ "$subj$body" =~ ^[A-Za-z0-9+/=]*$ ]] || die "Oggetto e testo devono essere in base64"
+      parsed="$(parse_sender "$sender")" || die "Mittente non valido: $sender (es. io@miaposta.it, @miaposta.it, *.it, *)"
+      key="${parsed//$'\t'/:}"
+      [[ "$seen" != *" $key "* ]] || die "Mittente ripetuto nello stesso periodo: $sender"
+      seen+="$key "
+      s_txt="$(base64 -d <<<"$subj" 2>/dev/null)" || die "Oggetto non valido"
+      b_txt="$(base64 -d <<<"$body" 2>/dev/null)" || die "Testo non valido"
+      [[ ${#s_txt} -le 200 ]] || die "Oggetto troppo lungo (massimo 200 caratteri)"
+      [[ -n "${b_txt//[[:space:]]/}" ]] || die "Manca il testo della risposta per $sender"
+      [[ ${#b_txt} -le 20000 ]] || die "Testo troppo lungo (massimo 20000 caratteri)"
+      rules+=("${parsed}"$'\t'"${subj:--}"$'\t'"$body")
+    done
+    [[ ${#rules[@]} -ge 1 ]] || die "Serve almeno una regola (mittente e testo della risposta)"
+    [[ ${#rules[@]} -le 30 ]] || die "Al massimo 30 regole per periodo"
+    q="START TRANSACTION;"
+    if [[ -n "$pid" ]]; then
+      q+="UPDATE autoreply_periods SET start_at='$start', end_at='$end', mode='$mode' WHERE id=$pid;
+          DELETE FROM autoreply_rules WHERE period_id=$pid; SET @p=$pid;"
+    else
+      q+="INSERT INTO autoreply_periods (user_id,start_at,end_at,mode) VALUES ($uid,'$start','$end','$mode'); SET @p=LAST_INSERT_ID();"
+    fi
+    for r in "${rules[@]}"; do
+      IFS=$'\t' read -r type pat subj body <<<"$r"
+      [[ "$subj" == - ]] && subj=""
+      q+="INSERT INTO autoreply_rules (period_id,match_type,pattern,subject,body)
+          VALUES (@p,'$type','$pat',CONVERT(FROM_BASE64('$subj') USING utf8mb4),CONVERT(FROM_BASE64('$body') USING utf8mb4));"
+    done
+    q+="COMMIT; SELECT @p;"
+    pid="$(sql "$q" | tail -n1)"
+    autoreply_apply "$a1"
+    ok "Periodo $pid del risponditore di $a1 salvato ($start - $end)" ;;
+
+  autoreply-del)
+    need "$a1"; need "$a2"; need_schema; uid="$(user_id "$a1")"
+    [[ "$a2" =~ ^[0-9]+$ && -n "$(sql "SELECT id FROM autoreply_periods WHERE id=$a2 AND user_id=$uid")" ]] || die "Periodo $a2 non trovato per $a1"
+    sql "DELETE FROM autoreply_periods WHERE id=$a2"
+    autoreply_apply "$a1"
+    ok "Periodo $a2 del risponditore di $a1 eliminato" ;;
+
+  autoreply-apply)
+    need_schema
+    if [[ -n "$a1" ]]; then autoreply_apply "$a1"; ok "Risponditore di $a1 aggiornato"
+    else
+      for u in $(sql "SELECT DISTINCT u.email FROM virtual_users u JOIN autoreply_periods p ON p.user_id=u.id"); do autoreply_apply "$u"; done
+      ok "Risponditori aggiornati"
     fi ;;
 
   help|-h|--help) usage 0 ;;

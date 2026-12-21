@@ -73,7 +73,7 @@ MAIL_DB_NAME="mailserver"
 MAIL_DB_USER="mailuser"                # password generata in automatico
 VMAIL_DIR="/var/vmail"                 # caselle in $VMAIL_DIR/{dominio}/{utente}/Maildir
 VMAIL_UID="5000"
-MAIL_ENABLE_POP3="no"                  # "yes" apre anche POP3/POP3S
+MAIL_ENABLE_POP3="yes"                 # "no" spegne POP3 per tutti i domini (porte 110/995)
 MAIL_SSL="yes"                         # certificato Let's Encrypt per MAIL_HOSTNAME
 MESSAGE_SIZE_LIMIT_MB="50"
 
