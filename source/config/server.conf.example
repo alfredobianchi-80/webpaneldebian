@@ -1,0 +1,138 @@
+# =============================================================================
+# server.conf - Configurazione comune agli script
+# Copia questo file in config/server.conf e modifica i valori.
+# =============================================================================
+
+# ---------- Generale --------------------------------------------------------
+SERVER_HOSTNAME="server.example.com"   # FQDN del server (vuoto = non modificare)
+TIMEZONE="Europe/Rome"
+ASSUME_YES="no"                        # "yes" = nessuna domanda interattiva
+UPGRADE_SYSTEM="yes"                   # esegue apt full-upgrade all'inizio
+
+# ---------- Script 1: SSH ---------------------------------------------------
+SSH_PORT="22"
+# Utente amministratore da creare (vuoto = non creare). Verrà aggiunto a sudo.
+ADMIN_USER="admin"
+# Chiave pubblica SSH dell'amministratore (contenuto di id_ed25519.pub).
+ADMIN_SSH_PUBKEY=""
+# Login root via SSH: "no", "prohibit-password" (solo chiave) o "yes"
+SSH_PERMIT_ROOT_LOGIN="prohibit-password"
+# Autenticazione con password: "yes" o "no".
+# Lo script rifiuta "no" se nessun utente ha una chiave autorizzata.
+SSH_PASSWORD_AUTH="yes"
+# Indirizzi/reti autorizzati a SSH e Webmin (vuoto = tutti). Es: "192.168.1.0/24 1.2.3.4"
+ADMIN_ALLOWED_IPS=""
+
+# ---------- Script 1: Firewall e protezione ---------------------------------
+ENABLE_FIREWALL="yes"                  # ufw
+INSTALL_FAIL2BAN="yes"
+
+# ---------- Script 1: Webmin ------------------------------------------------
+INSTALL_WEBMIN="yes"
+WEBMIN_PORT="10000"
+
+# ---------- Script 2: Web (Apache + PHP-FPM + MariaDB) ----------------------
+WEB_ROOT="/home/web"                   # siti in $WEB_ROOT/{dominio}/{host}/httpdocs
+# Versioni PHP da installare, separate da spazio. La versione inclusa in
+# Debian è 8.4 su Debian 13 e 8.2 su Debian 12; le altre arrivano dal
+# repository Sury (packages.sury.org).
+PHP_VERSIONS="8.4"
+PHP_DEFAULT_VERSION="8.4"              # usata da phpMyAdmin e dai siti senza --php
+# Repository Sury: "auto" (solo se servono versioni non incluse in Debian),
+# "yes" (sempre) o "no" (mai)
+USE_SURY_REPO="auto"
+# Estensioni PHP (il prefisso phpX.Y- viene aggiunto in automatico;
+# quelle non disponibili per una versione vengono saltate)
+PHP_EXTENSIONS="cli fpm common mysql curl gd mbstring xml zip intl bcmath opcache readline soap imagick"
+
+# MariaDB: utente amministratore per phpMyAdmin (password generata in automatico)
+DB_ADMIN_USER="dbadmin"
+# Database raggiungibili dall'esterno: MariaDB ascolta in rete e ogni utente
+# può collegarsi solo dalle reti indicate (pannello o db-admin.sh host-add).
+# Dopo una modifica: sudo bash db-admin.sh remote-setup
+DB_REMOTE="no"
+DB_REMOTE_BIND="0.0.0.0"               # indirizzo su cui ascoltare (0.0.0.0 = tutti)
+DB_REMOTE_REQUIRE_TLS="yes"            # connessioni remote solo cifrate
+DB_REMOTE_HOSTNAME=""                  # nome nel certificato TLS (vuoto = hostname -f)
+
+# phpMyAdmin
+INSTALL_PHPMYADMIN="yes"
+PHPMYADMIN_ALIAS="/phpmyadmin"         # usa un percorso meno prevedibile in produzione
+PHPMYADMIN_ALLOWED_IPS=""              # vuoto = tutti; es. "192.168.1.0/24"
+
+# Let's Encrypt (certbot viene installato al primo sito con --ssl)
+LE_EMAIL=""                            # obbligatoria per richiedere certificati
+LE_STAGING="no"                        # "yes" = certificati di prova (per i test)
+# Validità dei certificati autofirmati (add-site.sh --ssl-self). Oltre 825 giorni
+# i dispositivi Apple li rifiutano.
+SELF_SIGNED_DAYS="825"
+
+# ---------- Script 3: Posta (Postfix + Dovecot su MariaDB) ------------------
+MAIL_HOSTNAME="mail.example.com"       # nome del server di posta (record A + MX)
+MAIL_DB_NAME="mailserver"
+MAIL_DB_USER="mailuser"                # password generata in automatico
+VMAIL_DIR="/var/vmail"                 # caselle in $VMAIL_DIR/{dominio}/{utente}/Maildir
+VMAIL_UID="5000"
+MAIL_ENABLE_POP3="no"                  # "yes" apre anche POP3/POP3S
+MAIL_SSL="yes"                         # certificato Let's Encrypt per MAIL_HOSTNAME
+MESSAGE_SIZE_LIMIT_MB="50"
+
+# ---------- DKIM / DMARC (parte dello script 3) ------------------------------
+ENABLE_DKIM="yes"                      # firma DKIM con OpenDKIM
+DKIM_SELECTOR="mail"                   # record DNS: <selettore>._domainkey.<dominio>
+DKIM_KEY_BITS="2048"
+# Politica DMARC suggerita per i record DNS: "none" (solo monitoraggio, per iniziare),
+# poi "quarantine" o "reject" quando SPF e DKIM risultano corretti
+DMARC_POLICY="none"
+DMARC_RUA=""                           # email per i report DMARC (vuoto = nessun report)
+
+# ---------- Pannello web (installato da 02-web-stack.sh) ----------------------
+INSTALL_PANEL="yes"
+PANEL_IP=""                            # IP dedicato, già configurato sul server
+PANEL_PORT="8085"
+# IP/reti ammessi (vuoto = ADMIN_ALLOWED_IPS o, se vuoto, solo reti private)
+PANEL_ALLOWED_IPS=""
+PANEL_ADMIN_USER="admin"               # primo utente (password generata)
+
+# ---------- Script 4: FTPS (Pure-FTPd) ----------------------------------------
+FTP_HOSTNAME="ftp.example.com"         # nome del server FTP (usato per il certificato)
+FTP_DB_NAME="ftpserver"
+FTP_DB_USER="ftpuser"                  # password generata in automatico
+FTP_SSL="yes"                          # certificato Let's Encrypt per FTP_HOSTNAME
+# Livello TLS: 2 = login solo cifrato, 3 = anche i trasferimenti cifrati (consigliato)
+FTP_TLS_LEVEL="3"
+FTP_PASSIVE_PORTS="30000 30100"        # porte passive da aprire nel firewall
+FTP_PASSIVE_IP=""                      # IP pubblico se il server è dietro NAT (vuoto = automatico)
+FTP_MAX_CLIENTS="50"
+FTP_MAX_PER_IP="8"
+FTP_ACCOUNTS_ROOT="/srv/ftp-accounts"   # una cartella per account con i percorsi permessi (mount bind)
+FTP_DATA_ROOT="/srv/ftp"                # cartelle degli account liberi (creabili dal pannello)
+FTP_FREE_ROOTS="/srv/ftp /home/web"     # gli account liberi possono avere percorsi solo qui dentro
+FTP_SFTP="no"                           # yes = accesso SFTP con chiave pubblica (porta SSH)
+
+# ---------- Script 5: Docker ---------------------------------------------------
+DOCKER_APPS_DIR="/opt/docker-apps"     # una cartella per app Compose
+# Docker scrive regole proprie nel firewall e scavalca ufw: una porta pubblicata
+# su tutti gli indirizzi sarebbe raggiungibile da Internet anche con ufw attivo.
+# Con "yes" le porte dei container sono pubblicate solo su 127.0.0.1 e si
+# rendono accessibili con un sito che inoltra alla porta (add-site.sh --proxy).
+DOCKER_LOCAL_PORTS_ONLY="yes"
+DOCKER_LOG_MAX_SIZE="10m"              # rotazione dei log dei container
+DOCKER_LOG_MAX_FILES="3"
+# Utenti da aggiungere al gruppo docker (attenzione: equivale ad accesso root)
+DOCKER_USERS=""
+
+# ---------- Script 6: DNS (PowerDNS) -------------------------------------------
+# Nameserver dei domini gestiti: il primo è questo server, il secondo dovrebbe
+# essere un'altra macchina (DNS secondario, anche un servizio esterno).
+DNS_NS="ns1.example.com ns2.example.com"
+DNS_HOSTMASTER="hostmaster@example.com"   # email del responsabile delle zone
+DNS_DEFAULT_IP=""                      # IP dei nuovi record A (vuoto = IP principale del server)
+DNS_DEFAULT_IPV6=""                    # se impostato, aggiunge anche i record AAAA
+DNS_TTL="3600"
+# DNS secondari autorizzati a copiare le zone (AXFR); ricevono le notifiche di modifica
+DNS_SECONDARY_IPS=""
+DNS_DB_NAME="powerdns"
+DNS_DB_USER="pdns"                     # password generata in automatico
+# add-site.sh e mail-admin.sh aggiungono i record mancanti nelle zone già create qui
+DNS_AUTO_RECORDS="yes"

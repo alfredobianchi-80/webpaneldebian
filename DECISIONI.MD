@@ -1,0 +1,152 @@
+# DECISIONI.MD - Configurazione Server Linux
+
+Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
+Questo file va aggiornato a ogni modifica.
+
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.7.0**
+
+---
+
+## 1. Obiettivo
+
+Script bash per configurare da zero un server **Debian 12 (bookworm) o 13 (trixie)** e un **pannello web**
+in PHP per gestirlo. Tutto in italiano: messaggi degli script, interfaccia e documentazione.
+
+## 2. Cartelle
+
+Sul PC (`D:\claude-Code-WorkDir\linux-server-setup\`):
+
+| Percorso | Contenuto |
+|----------|-----------|
+| `source\` | tutto il codice: script `.sh`, `config\`, `lib\`, `panel\`, `README.md` |
+| `Documentazione\` | guide `.docx` e presentazione |
+| `AppuntiModifiche.MD` | appunti dell'utente (non va modificato da Claude) |
+| `DECISIONI.MD` | questo file |
+
+Sul server:
+
+| Percorso | Contenuto |
+|----------|-----------|
+| cartella copiata (es. `/root/setup`) | copia di `source`, da cui si lanciano gli script e `install-panel.sh` |
+| `/opt/server-setup` | copia stabile degli script usata dal pannello |
+| `/opt/server-panel` | file del pannello |
+| `/var/lib/server-panel` | database SQLite del pannello e sessioni |
+| `/etc/server-setup/sites/<host.dominio>.conf` | dati dei siti (scritti da `add-site.sh`, letti dal pannello) |
+| `/etc/server-setup/panel-source` | cartella da cui aggiornare il pannello |
+| `/root/.server-setup-secrets` | password generate (mai mostrate a video) |
+| `/var/log/server-panel/job.log` | registro delle operazioni lunghe (aggiornamento, pacchetti) |
+
+## 3. Script
+
+| Script | Funzione |
+|--------|----------|
+| `01-ssh-webmin.sh` | SSH sicuro, firewall ufw, fail2ban, Webmin |
+| `02-web-stack.sh` | Apache, PHP-FPM multi versione (repo Sury), MariaDB, phpMyAdmin, pannello |
+| `03-mail-server.sh` | Postfix + Dovecot su MariaDB, DKIM, quote |
+| `04-ftp-server.sh` | Pure-FTPd con FTPS, SFTP con chiave |
+| `05-docker.sh` | Docker Engine e Compose |
+| `06-dns-server.sh` | PowerDNS autorevole su MariaDB |
+| `add-site.sh` / `site-ctl.sh` | crea/aggiorna siti; sospendi, riattiva, elimina, moduli richiesti |
+| `db-admin.sh` | database e utenti MariaDB, accesso remoto, database di sistema |
+| `mail-admin.sh` | domini, caselle, alias |
+| `ftp-admin.sh` | account FTP |
+| `docker-admin.sh` | container, app Compose, console comandi |
+| `dns-admin.sh` | zone e record |
+| `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
+
+Configurazione in `config/server.conf` (modello in `config/server.conf.example`).
+
+## 4. Regole generali decise
+
+- **Nessun segreto in output**: le password generate vanno in `/root/.server-setup-secrets`.
+- L'email dell'utente non va condivisa con servizi esterni.
+- Gli script si possono **rilanciare**: le opzioni non indicate restano quelle salvate.
+- Le eliminazioni chiedono conferma; senza terminale serve `ASSUME_YES=yes`.
+  `ASSUME_YES` impostato dall'esterno (es. dal pannello) vale anche se `server.conf` dice `"no"`.
+- Il pannello non esegue comandi di sistema da solo: passa sempre da
+  `/usr/local/sbin/server-panel-helper` (unico comando ammesso in sudo), che controlla ogni argomento
+  e poi richiama gli script in `/opt/server-setup`.
+- Le operazioni lunghe (aggiornamento pannello, installazione pacchetti) girano nel servizio
+  `server-panel-job`, così continuano anche se il pannello si riavvia.
+- Codice bash: `set -Eeuo pipefail` con trap ERR; controllo con
+  `shellcheck -x -e SC2034,SC1091,SC2059,SC2015`.
+
+## 5. Versione del pannello
+
+- Mostrata nella barra del menu, letta da `panel/VERSION`.
+- Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → **0.7.0**.
+
+## 6. Decisioni per area
+
+### Siti web
+- Struttura: `/home/web/<dominio>/<host>/{httpdocs,logs,tmp}`, utente `w_<dominio>`, pool PHP-FPM per sito.
+- HTTPS con Let's Encrypt (`--ssl`) o certificato autofirmato (`--ssl-self`).
+- Un sito può inoltrare a una porta locale (`--proxy`), per esempio un'app Docker.
+- **Radice del sito** personalizzabile (`--docroot`), sempre dentro httpdocs; PHP può leggere tutto httpdocs.
+- **Nuovo sito dal pannello**: controllo dei campi prima dell'invio, dati ripresentati in caso di errore
+  (tranne la password FTP), dominio scelto da elenco o scritto a mano, utente FTP con accesso completo
+  creabile insieme al sito. Un sito già esistente viene rifiutato.
+- **Elenco siti**: colonne Sito (httpdocs) | Log | Totale (sito+log) | Database (non compreso nel totale).
+  Spazio su disco in cache per 10 minuti, con pulsante «Ricalcola ora».
+- **Moduli richiesti**: ogni sito può indicare moduli PHP e Apache necessari (salvati in `MODULES_PHP`,
+  `MODULES_APACHE`); il pannello elenca i mancanti e come risolvere, senza installare nulla da solo.
+
+### Database
+- Più database per sito, chiamati `<prefisso del sito>_<nome>`; database anche non legati a siti.
+- Accesso dall'esterno facoltativo (`DB_REMOTE`), con TLS e reti ammesse per ogni utente; regole ufw
+  gestite in automatico.
+- Database di sistema (mysql, sys, posta, FTP, DNS...) protetti: visibili solo in Sistema.
+
+### FTP
+- Account **legati a un sito** (tipi di accesso: full, httpdocs, httpdocs-ro, httpdocs-logs, logs, logs-ro)
+  e **liberi** con più percorsi, ognuno in sola lettura o lettura e modifica.
+- Scadenza con `delete_after` (-1 mai, 0 subito, N minuti dopo) e riattivazione.
+- **Disattivazione manuale**: un account disattivato a mano non scade e non viene mai eliminato in automatico.
+- SFTP con chiave pubblica facoltativo (`FTP_SFTP`).
+- Eliminando un sito si eliminano i suoi account FTP.
+
+### Docker
+- Console comandi nel pannello, con elenco di comandi ammessi e timeout di 60 secondi.
+- Creazione app: nome e file compose restano nel modulo in caso di errore; pulsante «Svuota valori».
+
+### Pannello: voce Sistema
+- **Aggiorna pannello**: rilancia `install-panel.sh` dalla cartella di origine registrata. La cartella
+  deve appartenere a root e non essere modificabile da altri (altrimenti si rifiuta, per sicurezza).
+  La prima volta `install-panel.sh` va lanciato a mano per registrare la cartella.
+- **Database di sistema** con uso, dimensione e tabelle.
+- **Moduli mancanti** di tutti i siti, con i siti che li richiedono; pulsante «Attiva» per i moduli già
+  installati; installazione di pacchetti limitata a `phpX.Y-...` e `libapache2-mod-...`.
+- Altre sezioni verranno definite in seguito.
+
+### Interfaccia
+- Barra del menu sempre visibile in alto.
+- Dopo un errore i moduli conservano i dati inseriti; pulsante «Svuota valori» dove serve.
+
+## 7. Come aggiornare il server di test
+
+1. Copia il contenuto di `source` nella cartella di lavoro sul server (es. `/root/setup`), come root
+   (oppure poi `chown -R root:root /root/setup && chmod -R go-w /root/setup`).
+2. Dal pannello: Sistema → «Aggiorna pannello». In alternativa: `sudo bash panel/install-panel.sh`.
+3. Se sono cambiati gli script di installazione di un servizio, rilancia lo script relativo (es. `04-ftp-server.sh`).
+
+## 8. Test
+
+- Ogni modifica è provata in container Debian 13 e Debian 12 con systemd, sia da riga di comando sia
+  attraverso il pannello (script di prova automatici), più screenshot del pannello.
+
+## 9. Non ancora incluso
+
+- Antispam / antivirus (es. Rspamd, ClamAV)
+- Webmail (es. Roundcube)
+- Avviso all'utente quando la casella di posta si avvicina alla quota
+
+## 10. Registro delle modifiche recenti
+
+| Versione | Modifiche |
+|----------|-----------|
+| 0.4.0 | versione mostrata nella barra del menu; console Docker; correzione eliminazione app Docker |
+| 0.4.1 | Docker: dati conservati dopo un errore, «Svuota valori» |
+| 0.5.0 | radice del sito, spazio su disco, utente FTP alla creazione del sito, disattivazione FTP manuale |
+| 0.6.0 | nuovo sito: controllo campi, dati conservati, scelta dominio; colonna Database; moduli richiesti |
+| 0.7.0 | voce Sistema: aggiornamento pannello, database di sistema, moduli mancanti e pacchetti |

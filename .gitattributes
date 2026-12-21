@@ -1,0 +1,10 @@
+# Script e pannello girano su Linux: fine riga sempre LF
+* text=auto eol=lf
+*.docx binary
+*.pptx binary
+*.xlsx binary
+*.pdf binary
+*.png binary
+*.jpg binary
+# Appunti dell utente: salvati cosi come sono (fine riga Windows)
+AppuntiModifiche.MD -text

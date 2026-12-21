@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+# =============================================================================
+# server-panel-helper - Unico comando che il pannello web può eseguire come root
+# =============================================================================
+# Installato in /usr/local/sbin e autorizzato in /etc/sudoers.d/server-panel.
+# Ogni azione e ogni argomento vengono controllati qui prima di chiamare gli
+# script di configurazione in /opt/server-setup.
+# =============================================================================
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LANG=C.UTF-8
+umask 022
+
+SETUP_DIR="/opt/server-setup"
+export SERVER_SETUP_CONFIG="$SETUP_DIR/config/server.conf"
+export ASSUME_YES="yes"
+# shellcheck disable=SC1090
+. "$SERVER_SETUP_CONFIG"
+# server.conf può contenere ASSUME_YES="no": per il pannello le conferme
+# sono già state chieste nella pagina
+export ASSUME_YES="yes"
+WEB_ROOT="${WEB_ROOT:-/home/web}"
+MAIL_DB="${MAIL_DB_NAME:-mailserver}"
+
+fail() { echo "ERRORE: $*" >&2; exit 2; }
+
+RE_DOMAIN='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$'
+RE_HOST='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+RE_EMAIL='^[a-z0-9._%+-]+@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$'
+RE_PHP='^[0-9]\.[0-9]+$'
+
+chk() {  # chk <regex> <valore> <nome>
+  [[ "$2" =~ $1 ]] || fail "$3 non valido: $2"
+}
+
+action="${1:-}"; shift || true
+
+case "$action" in
+  # ---------------------------------------------------------------- siti ----
+  site-add)
+    [[ $# -ge 2 ]] || fail "uso: site-add <dominio> <host> [opzioni]"
+    chk "$RE_DOMAIN" "$1" dominio; chk "$RE_HOST" "$2" host
+    args=("$1" "$2"); shift 2
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --php)    chk "$RE_PHP" "${2:-}" "versione PHP"; args+=(--php "$2"); shift ;;
+        --alias)  chk "$RE_DOMAIN" "${2:-}" alias; args+=(--alias "$2"); shift ;;
+        --proxy)  [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || fail "porta non valida"; args+=(--proxy "$2"); shift ;;
+        --docroot) [[ "${2:-}" =~ ^/?[A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*/?$ && ${#2} -le 200 && "/${2:-}/" != */../* ]] \
+                     || fail "radice non valida"; args+=(--docroot "$2"); shift ;;
+        --no-php|--ssl|--ssl-self|--no-ssl|--renew-cert|--db|--no-alias|--no-proxy) args+=("$1") ;;
+        *) fail "opzione non ammessa: $1" ;;
+      esac
+      shift
+    done
+    exec bash "$SETUP_DIR/add-site.sh" "${args[@]}" ;;
+
+  site-ctl)
+    [[ $# -ge 3 ]] || fail "uso: site-ctl <dominio> <host> <azione>"
+    chk "$RE_DOMAIN" "$1" dominio; chk "$RE_HOST" "$2" host
+    case "$3" in
+      enable|disable|info) [[ $# -eq 3 ]] || fail "argomenti errati" ;;
+      delete)
+        for o in "${@:4}"; do [[ "$o" =~ ^--(delete-files|drop-db)$ ]] || fail "opzione non ammessa: $o"; done ;;
+      modules)        # modules [--php "lista"] [--apache "lista"]
+        i=4
+        while [[ $i -le $# ]]; do
+          o="${!i}"; j=$((i + 1)); v="${!j-}"
+          [[ "$o" =~ ^--(php|apache)$ && $j -le $# ]] || fail "opzione non ammessa: $o"
+          [[ ${#v} -le 1000 && "$v" =~ ^[A-Za-z0-9_.,\ -]*$ ]] || fail "elenco di moduli non valido"
+          i=$((i + 2))
+        done ;;
+      modules-check)  [[ $# -eq 3 ]] || fail "argomenti errati"; set -- "$@" --tsv ;;
+      *) fail "azione non ammessa: $3" ;;
+    esac
+    exec bash "$SETUP_DIR/site-ctl.sh" "$@" ;;
+
+  site-du)
+    # Spazio su disco dei siti (httpdocs e logs), in byte. Il calcolo può
+    # richiedere tempo: il risultato resta valido 10 minuti (--refresh lo rifà).
+    [[ $# -le 1 && "${1:---refresh}" == --refresh ]] || fail "argomenti errati"
+    cache=/var/cache/server-panel/site-du.tsv
+    if [[ "${1:-}" == --refresh || ! -s $cache || -n "$(find "$cache" -mmin +10 2>/dev/null)" ]]; then
+      install -d -m 750 /var/cache/server-panel
+      tmp="$(mktemp "$cache.XXXXXX")"
+      for m in /etc/server-setup/sites/*.conf; do
+        [[ -f "$m" ]] || continue
+        fq="$(basename "$m" .conf)"
+        dir="$(sed -n 's/^SITE_DIR="\(.*\)"$/\1/p' "$m" | head -n1)"
+        [[ -n "$dir" && -d "$dir" ]] || continue
+        web="$(timeout 120 du -s -B1 -x "$dir/httpdocs" 2>/dev/null | cut -f1)"
+        logs="$(timeout 120 du -s -B1 -x "$dir/logs" 2>/dev/null | cut -f1)"
+        printf '%s\t%s\t%s\n' "$fq" "${web:-0}" "${logs:-0}" >>"$tmp"
+      done
+      chmod 640 "$tmp"; mv -f "$tmp" "$cache"
+    fi
+    echo "# $(stat -c %Y "$cache")"
+    cat "$cache" ;;
+
+  site-log)
+    [[ $# -eq 4 ]] || fail "uso: site-log <dominio> <host> <access|error|php_error> <righe>"
+    chk "$RE_DOMAIN" "$1" dominio; chk "$RE_HOST" "$2" host
+    [[ "$3" =~ ^(access|error|php_error)$ ]] || fail "log non ammesso: $3"
+    [[ "$4" =~ ^[0-9]{1,4}$ && "$4" -le 1000 ]] || fail "numero di righe non valido"
+    f="$WEB_ROOT/$1/$2/logs/$3.log"
+    if [[ -f "$f" ]]; then tail -n "$4" "$f"; else echo "(log vuoto)"; fi ;;
+
+  # --------------------------------------------------------------- posta ----
+  mail-domain-list)
+    mariadb -N -B "$MAIL_DB" -e "SELECT d.name, d.active,
+      (SELECT COUNT(*) FROM virtual_users u WHERE u.domain_id=d.id),
+      (SELECT COUNT(*) FROM virtual_aliases a WHERE a.domain_id=d.id), d.created
+      FROM virtual_domains d ORDER BY d.name" ;;
+
+  mail-user-list)
+    [[ $# -eq 1 ]] || fail "uso: mail-user-list <dominio>"; chk "$RE_DOMAIN" "$1" dominio
+    mariadb -N -B "$MAIL_DB" -e "SELECT u.email, u.quota_mb, u.active, u.created
+      FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id
+      WHERE d.name='$1' ORDER BY u.email" ;;
+
+  mail-alias-list)
+    [[ $# -eq 1 ]] || fail "uso: mail-alias-list <dominio>"; chk "$RE_DOMAIN" "$1" dominio
+    mariadb -N -B "$MAIL_DB" -e "SELECT a.source, a.destination, a.active
+      FROM virtual_aliases a JOIN virtual_domains d ON d.id=a.domain_id
+      WHERE d.name='$1' ORDER BY a.source, a.destination" ;;
+
+  mail-usage)
+    # Spazio usato e quota di ogni casella del dominio (da Dovecot), in KB:
+    # email <TAB> usato <TAB> limite (vuoto = illimitata) <TAB> percentuale
+    [[ $# -eq 1 ]] || fail "uso: mail-usage <dominio>"; chk "$RE_DOMAIN" "$1" dominio
+    for u in $(mariadb -N -B "$MAIL_DB" -e "SELECT u.email FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE d.name='$1'"); do
+      doveadm -f tab quota get -u "$u" 2>/dev/null \
+        | awk -F'\t' -v u="$u" '$2=="STORAGE"{l=($4=="-"?"":$4); print u "\t" $3 "\t" l "\t" $5}'
+    done
+    exit 0 ;;
+
+  mail)
+    # Sottocomandi di mail-admin.sh (la password arriva da stdin)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      domain-add|domain-del|dns)  [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" dominio ;;
+      user-add|user-passwd|user-del|user-enable|user-disable)
+                                  [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email ;;
+      user-quota)                 [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_EMAIL" "$1" email
+                                  [[ "$2" =~ ^[0-9]{1,7}$ ]] || fail "quota non valida" ;;
+      alias-add|alias-del)        [[ $# -eq 2 ]] || fail "argomenti errati"
+                                  [[ "$1" =~ ^@ ]] && chk "$RE_DOMAIN" "${1#@}" origine || chk "$RE_EMAIL" "$1" origine
+                                  chk "$RE_EMAIL" "$2" destinazione ;;
+      *) fail "comando posta non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/mail-admin.sh" "$sub" "$@" ;;
+
+  # ----------------------------------------------------------------- ftp ----
+  ftp-user-list)
+    [[ $# -le 1 ]] || fail "argomenti errati"
+    [[ $# -eq 0 ]] || chk "$RE_DOMAIN" "$1" sito
+    exec bash "$SETUP_DIR/ftp-admin.sh" user-list "${1:-}" --tsv ;;
+
+  ftp)
+    # Sottocomandi di ftp-admin.sh; password e chiave pubblica arrivano da stdin
+    sub="${1:-}"; shift || true
+    RE_FTPUSER='^[a-z0-9][a-z0-9._-]{2,31}$'
+    RE_PATH='^/[A-Za-z0-9._@+=, /-]{0,1000}$'
+    RE_EXP='^([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}|never)$'
+    RE_MIN='^(-1|0|[1-9][0-9]{0,6})$'
+    chkpath() { chk "$RE_PATH" "$1" percorso; [[ "/$1/" != *"/../"* ]] || fail "percorso non valido: $1"; }
+    case "$sub" in
+      user-add)  [[ $# -ge 2 && $# -le 3 ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chk "$RE_DOMAIN" "$2" sito
+                 [[ $# -eq 2 || "$3" =~ ^(full|httpdocs|httpdocs-ro|httpdocs-logs|logs|logs-ro)$ ]] || fail "accesso non ammesso" ;;
+      user-access) [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente
+                 [[ "$2" =~ ^(full|httpdocs|httpdocs-ro|httpdocs-logs|logs|logs-ro)$ ]] || fail "accesso non ammesso" ;;
+      free-add)  [[ $# -ge 1 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente
+                 args=("$1"); shift
+                 while [[ $# -gt 0 ]]; do
+                   case "$1" in
+                     --rw|--ro)      chkpath "${2:-}"; args+=("$1" "$2"); shift ;;
+                     --expires)      chk "$RE_EXP" "${2:-}" scadenza; args+=("$1" "$2"); shift ;;
+                     --delete-after) chk "$RE_MIN" "${2:-}" minuti; args+=("$1" "$2"); shift ;;
+                     --create)       args+=("$1") ;;
+                     *) fail "opzione non ammessa: $1" ;;
+                   esac
+                   shift
+                 done
+                 set -- "${args[@]}" ;;
+      path-add)  [[ $# -ge 3 && $# -le 4 ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chkpath "$2"; [[ "$3" =~ ^(ro|rw)$ ]] || fail "modo non valido"
+                 [[ $# -eq 3 || "$4" == --create ]] || fail "opzione non ammessa: $4" ;;
+      path-mode) [[ $# -eq 3 ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chkpath "$2"; [[ "$3" =~ ^(ro|rw)$ ]] || fail "modo non valido" ;;
+      path-del)  [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente; chkpath "$2" ;;
+      user-expire) [[ $# -ge 2 && $# -le 3 ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chk "$RE_EXP" "$2" scadenza
+                 [[ $# -eq 2 ]] || chk "$RE_MIN" "$3" minuti ;;
+      user-show) [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente; set -- "$1" --tsv ;;
+      user-passwd|user-key|user-key-del|user-del|user-enable|user-disable)
+                 [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente ;;
+      *) fail "comando ftp non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/ftp-admin.sh" "$sub" "$@" ;;
+
+  # ------------------------------------------------------------- sistema ----
+  sys)
+    sub="${1:-}"; shift || true
+    RE_PKG='^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$'
+    case "$sub" in
+      panel-source)    [[ $# -eq 0 ]] || fail "argomenti errati" ;;
+      modules-missing) [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      mod-enable)
+        if [[ "${1:-}" == php ]]; then [[ $# -eq 3 && "$2" =~ $RE_PHP && "$3" =~ ^[a-z0-9_]{1,40}$ ]] || fail "argomenti errati"
+        else [[ $# -eq 2 && "$1" == apache && "$2" =~ ^[a-z0-9_]{1,40}$ ]] || fail "argomenti errati"; fi ;;
+      *) fail "comando sys non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/sys-admin.sh" "$sub" "$@" ;;
+
+  # Operazioni lunghe (aggiornamento del pannello, installazione di pacchetti):
+  # girano in un servizio systemd a parte, così continuano anche se il pannello
+  # viene riavviato; il pannello ne legge l'avanzamento con job-status.
+  job-start)
+    JOB_DIR=/var/log/server-panel
+    RE_PKG='^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$'
+    case "${1:-}" in
+      panel-update) [[ $# -eq 1 ]] || fail "argomenti errati" ;;
+      pkg-install)  [[ $# -ge 2 && $# -le 31 ]] || fail "indica da 1 a 30 pacchetti"
+                    for p in "${@:2}"; do [[ "$p" =~ $RE_PKG ]] || fail "pacchetto non ammesso: $p"; done ;;
+      *) fail "operazione non ammessa: ${1:-}" ;;
+    esac
+    systemctl is-active --quiet server-panel-job && fail "un'altra operazione è ancora in corso"
+    systemctl reset-failed server-panel-job 2>/dev/null || true
+    install -d -m 750 "$JOB_DIR"
+    printf '%s\t%s\t%s\n' "$1" "$(date +%s)" "${*:2}" >"$JOB_DIR/job.info"
+    : >"$JOB_DIR/job.log"
+    systemd-run --unit=server-panel-job --collect --quiet \
+      -p StandardOutput="append:$JOB_DIR/job.log" -p StandardError="append:$JOB_DIR/job.log" \
+      -E ASSUME_YES=yes -E LC_ALL=C.UTF-8 \
+      /bin/bash -c 'bash /opt/server-setup/sys-admin.sh "$@"; echo "### FINE rc=$?"' job "$@" \
+      || fail "impossibile avviare l'operazione"
+    echo "Operazione avviata" ;;
+
+  job-status)
+    # Prima riga: nome <tab> avvio <tab> argomenti <tab> running|done <tab> codice; poi il log
+    [[ $# -eq 0 ]] || fail "argomenti errati"
+    JOB_DIR=/var/log/server-panel
+    [[ -f "$JOB_DIR/job.info" ]] || exit 0
+    IFS=$'\t' read -r name start jargs <"$JOB_DIR/job.info" || true
+    rc="$(sed -n 's/^### FINE rc=\([0-9]*\)$/\1/p' "$JOB_DIR/job.log" | tail -n1)"
+    state="done"
+    if systemctl is-active --quiet server-panel-job; then state="running"; rc=""
+    elif [[ -z "$rc" ]]; then rc=255; fi   # interrotta senza esito
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$start" "${jargs:--}" "$state" "${rc:--}"
+    grep -v '^### FINE rc=' "$JOB_DIR/job.log" | tail -n 400 ;;
+
+  # ------------------------------------------------------------ database ----
+  db)
+    sub="${1:-}"; shift || true
+    RE_DB='^[a-z0-9_]{1,64}$'; RE_DBUSER='^[a-z0-9_]{1,32}$'
+    case "$sub" in
+      db-list|sysdb-list)      [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      user-list)               [[ $# -le 1 ]] || fail "argomenti errati"
+                               [[ $# -eq 0 ]] || chk "$RE_DB" "$1" database; set -- "${1:-}" --tsv ;;
+      db-add)                  [[ $# -eq 1 || ( $# -eq 3 && "$2" == --site ) ]] || fail "argomenti errati"
+                               chk "$RE_DB" "$1" database; [[ $# -eq 1 ]] || chk "$RE_DOMAIN" "$3" sito ;;
+      db-del)                  [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_DB" "$1" database ;;
+      host-add|host-del)       [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_DBUSER" "$1" utente
+                               [[ "$2" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$|^[0-9a-fA-F:]{2,39}$ ]] || fail "rete non valida: $2" ;;
+      user-passwd|user-del)    [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_DBUSER" "$1" utente ;;
+      user-add|grant|revoke)   [[ $# -eq 2 ]] || fail "argomenti errati"
+                               chk "$RE_DBUSER" "$1" utente; chk "$RE_DB" "$2" database ;;
+      *) fail "comando database non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/db-admin.sh" "$sub" "$@" ;;
+
+  # -------------------------------------------------------------- docker ----
+  docker)
+    # Sottocomandi di docker-admin.sh (il file compose arriva da stdin).
+    # --no-check non è mai accettato: i file compose del pannello vengono
+    # sempre controllati.
+    sub="${1:-}"; shift || true
+    RE_APP='^[a-z0-9][a-z0-9_-]{0,31}$'; RE_CT='^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
+    case "$sub" in
+      ps|stats|images|app-list) [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      image-prune)              [[ $# -eq 0 ]] || fail "argomenti errati" ;;
+      start|stop|restart|rm)    [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_CT" "$1" container ;;
+      logs)                     [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_CT" "$1" container
+                                [[ "$2" =~ ^[0-9]{1,4}$ ]] || fail "numero di righe non valido" ;;
+      app-add|app-edit)         [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_APP" "$1" app
+                                set -- "$1" - ;;
+      app-show|app-up|app-stop|app-restart|app-update)
+                                [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_APP" "$1" app ;;
+      app-logs)                 [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_APP" "$1" app
+                                [[ "$2" =~ ^[0-9]{1,4}$ ]] || fail "numero di righe non valido" ;;
+      app-del)                  [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"; chk "$RE_APP" "$1" app
+                                [[ $# -eq 1 || "$2" == "--data" ]] || fail "opzione non ammessa: $2" ;;
+      cmd)                      # console: le regole sui comandi ammessi sono in docker-admin.sh
+                                [[ $# -ge 1 && $# -le 40 ]] || fail "argomenti errati"
+                                for a in "$@"; do
+                                  [[ ${#a} -le 1000 && "$a" != *$'\n'* && "$a" != *$'\r'* ]] || fail "argomento non valido"
+                                done ;;
+      *) fail "comando docker non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/docker-admin.sh" "$sub" "$@" ;;
+
+  # ----------------------------------------------------------------- dns ----
+  dns)
+    sub="${1:-}"; shift || true
+    RE_RNAME='^(@|\*|(\*\.)?[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*)$'
+    chk_content() {
+      [[ -n "$1" && ${#1} -le 4000 && "$1" != *[[:cntrl:]]* && "$1" != --* ]] || fail "contenuto non valido"
+    }
+    chk_ttl() { [[ -z "${1:-}" || "$1" =~ ^[0-9]{2,7}$ ]] || fail "TTL non valido"; }
+    case "$sub" in
+      zone-list)    [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      record-list)  [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" zona; set -- "$1" --tsv ;;
+      zone-add)     # zone-add <zona> <ip o -> <empty: yes|no>
+                    [[ $# -eq 3 ]] || fail "uso: zone-add <zona> <ip|-> <yes|no>"; chk "$RE_DOMAIN" "$1" zona
+                    z="$1"; zip="$2"; zempty="$3"; set -- "$z"
+                    if [[ "$zip" != "-" ]]; then
+                      [[ "$zip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || fail "IP non valido: $zip"
+                      set -- "$@" --ip "$zip"
+                    fi
+                    case "$zempty" in yes) set -- "$@" --empty ;; no) ;; *) fail "valore non ammesso: $zempty" ;; esac ;;
+      zone-del|zone-sync|zone-check|zone-export|dnssec-on|dnssec-off|ds)
+                    [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" zona ;;
+      record-add)   [[ $# -ge 4 && $# -le 5 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" zona
+                    chk "$RE_RNAME" "$2" nome; [[ "$3" =~ ^(A|AAAA|CNAME|MX|TXT|SRV|CAA|NS)$ ]] || fail "tipo non ammesso"
+                    chk_content "$4"; chk_ttl "${5:-}" ;;
+      record-edit)  [[ $# -ge 3 && $# -le 4 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" zona
+                    [[ "$2" =~ ^[0-9]{1,10}$ ]] || fail "id non valido"; chk_content "$3"; chk_ttl "${4:-}" ;;
+      record-del)   [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_DOMAIN" "$1" zona
+                    [[ "$2" =~ ^[0-9]{1,10}$ ]] || fail "id non valido" ;;
+      *) fail "comando dns non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/dns-admin.sh" "$sub" "$@" ;;
+
+  # ------------------------------------------------------------- servizi ----
+  service)
+    # service <start|stop|restart|reload> <servizio>: solo i servizi mostrati nella pagina Stato
+    [[ $# -eq 2 ]] || fail "uso: service <start|stop|restart|reload> <servizio>"
+    act="$1"; svc="$2"
+    [[ "$act" =~ ^(start|stop|restart|reload)$ ]] || fail "azione non ammessa: $act"
+    [[ "$svc" =~ ^(apache2|mariadb|postfix|dovecot|opendkim|fail2ban|ssh|webmin|pure-ftpd-mysql|docker|pdns|server-panel|php[0-9]\.[0-9]+-fpm)$ ]] \
+      || fail "servizio non ammesso: $svc"
+    [[ "$(systemctl show -p LoadState --value "$svc" 2>/dev/null)" == loaded ]] || fail "servizio non installato: $svc"
+    # Senza questi il pannello (o l'accesso remoto) non sarebbe più raggiungibile
+    if [[ $act == stop && "$svc" =~ ^(apache2|ssh|server-panel)$ ]]; then
+      fail "$svc non si può fermare dal pannello: il pannello o l'accesso SSH non sarebbero più raggiungibili"
+    fi
+    # Configurazione controllata prima di riavviare: un errore spegnerebbe il servizio
+    case "$svc" in
+      apache2) [[ $act == stop ]] || apache2ctl configtest >/dev/null 2>&1 \
+                 || { apache2ctl configtest >&2 || true; fail "configurazione di Apache non valida: servizio non toccato"; } ;;
+      ssh)     [[ $act == stop ]] || { install -d /run/sshd; sshd -t || fail "configurazione SSH non valida: servizio non toccato"; } ;;
+      postfix) [[ $act == stop ]] || postfix check || fail "configurazione di Postfix non valida: servizio non toccato" ;;
+      dovecot) [[ $act == stop ]] || doveconf -n >/dev/null || fail "configurazione di Dovecot non valida: servizio non toccato" ;;
+    esac
+    if [[ $act == reload && "$(systemctl show -p CanReload --value "$svc")" != yes ]]; then act=restart; fi
+    # Apache e il pannello servono questa stessa richiesta: li riavvio dopo la risposta
+    if [[ "$svc" =~ ^(apache2|server-panel)$ ]]; then
+      systemd-run --quiet --on-active=2 --timer-property=AccuracySec=100ms --unit="server-panel-$act-$svc-$$" systemctl "$act" "$svc"
+      echo "$svc: operazione avviata, la pagina sarà di nuovo disponibile tra pochi secondi"
+      exit 0
+    fi
+    systemctl "$act" "$svc" || { journalctl -u "$svc" -n 15 --no-pager >&2 || true; fail "$act di $svc non riuscito"; }
+    sleep 1
+    state="$(systemctl is-active "$svc" 2>/dev/null || true)"
+    echo "$svc: $state"
+    if [[ $act != stop && $state != active ]]; then
+      journalctl -u "$svc" -n 15 --no-pager >&2 || true
+      fail "$svc non è attivo"
+    fi ;;
+
+  # ------------------------------------------------------------- sistema ----
+  info)
+    # Dati usati dal pannello: versioni PHP installate, presenza della posta
+    echo "php_versions=$(for d in /etc/php/*/fpm; do [[ -d $d ]] && basename "$(dirname "$d")"; done | xargs)"
+    echo "php_default=${PHP_DEFAULT_VERSION:-}"
+    echo "mail=$([[ -f /etc/postfix/mysql/virtual-domains.cf ]] && echo yes || echo no)"
+    echo "dkim=$([[ -f /etc/opendkim/key.table ]] && echo yes || echo no)"
+    echo "ftp=$([[ -f /etc/pure-ftpd/db/mysql.conf ]] && echo yes || echo no)"
+    echo "ftp_host=${FTP_HOSTNAME:-}"
+    echo "ftp_tls=${FTP_TLS_LEVEL:-3}"
+    echo "ftp_sftp=$([[ -f /etc/ssh/sshd_config.d/50-ftp-sftp.conf ]] && echo yes || echo no)"
+    echo "ssh_port=${SSH_PORT:-22}"
+    echo "ftp_data_root=${FTP_DATA_ROOT:-/srv/ftp}"
+    echo "ftp_free_roots=${FTP_FREE_ROOTS:-${FTP_DATA_ROOT:-/srv/ftp} $WEB_ROOT}"
+    echo "docker=$(command -v docker >/dev/null && [[ -f /etc/apt/sources.list.d/docker.sources ]] && echo yes || echo no)"
+    echo "docker_local=$([[ "${DOCKER_LOCAL_PORTS_ONLY:-yes}" =~ ^(yes|y|si|s|true|1)$ ]] && echo yes || echo no)"
+    echo "dns=$([[ -f /etc/powerdns/pdns.d/gmysql.conf ]] && echo yes || echo no)"
+    echo "dns_ns=${DNS_NS:-}"
+    echo "dns_ip=${DNS_DEFAULT_IP:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')}"
+    echo "dns_secondary=${DNS_SECONDARY_IPS:-}"
+    echo "pma_alias=${PHPMYADMIN_ALIAS:-/phpmyadmin}"
+    echo "db_remote=$([[ -f /etc/mysql/mariadb.conf.d/90-server-setup-remote.cnf ]] && echo yes || echo no)"
+    echo "db_remote_tls=$([[ "${DB_REMOTE_REQUIRE_TLS:-yes}" =~ ^(yes|y|si|s|true|1)$ ]] && echo yes || echo no)"
+    echo "db_remote_host=${DB_REMOTE_HOSTNAME:-$(hostname -f)}"
+    echo "pma=$([[ -f /etc/apache2/conf-enabled/phpmyadmin-fpm.conf ]] && echo yes || echo no)"
+    echo "le_email=$([[ -n "${LE_EMAIL:-}" ]] && echo yes || echo no)" ;;
+
+  *) fail "azione non ammessa: ${action:-<vuota>}" ;;
+esac

@@ -1,0 +1,196 @@
+<?php
+/** Modulo: Sistema (aggiornamento del pannello, database di sistema, moduli mancanti dei siti) */
+declare(strict_types=1);
+
+const SYS_RE_PKG = '/^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$/';
+
+function sys_bytes(int $b): string {
+    foreach (['GB' => 1073741824, 'MB' => 1048576, 'KB' => 1024] as $u => $v) {
+        if ($b >= $v) return number_format($b / $v, $b >= 10 * $v ? 0 : 1, ',', '.') . ' ' . $u;
+    }
+    return $b . ' B';
+}
+
+/** Ultima operazione lunga: ['name','start','args','state','rc','log'] oppure null */
+function sys_job(): ?array {
+    $r = helper(['job-status']);
+    if (!$r['ok'] || trim($r['out']) === '') return null;
+    [$head, $log] = array_pad(explode("\n", $r['out'], 2), 2, '');
+    $c = explode("\t", $head);
+    if (count($c) < 5) return null;
+    return ['name' => $c[0], 'start' => (int)$c[1], 'args' => $c[2] === '-' ? '' : $c[2], 'state' => $c[3],
+        'rc' => $c[4], 'log' => rtrim($log)];
+}
+function sys_job_label(array $j): string {
+    return match ($j['name']) {
+        'panel-update' => 'Aggiornamento del pannello',
+        'pkg-install' => 'Installazione di ' . $j['args'],
+        default => $j['name'],
+    };
+}
+function sys_job_badge(array $j): string {
+    if ($j['state'] === 'running') return '<span class="badge run">in corso</span>';
+    return $j['rc'] === '0' ? '<span class="badge ok">completata</span>' : '<span class="badge err">non riuscita (codice ' . h($j['rc']) . ')</span>';
+}
+
+/** Avvia un'operazione lunga e torna alla sezione che ne mostra l'avanzamento */
+function sys_job_start(string $label, array $args): never {
+    $r = helper(array_merge(['job-start'], $args));
+    audit($label, implode(' ', $args), $r['ok']);
+    if ($r['ok']) flash('ok', "$label: avviata.", '');
+    else flash('error', "$label: non avviata.", trim($r['err'] ?: $r['out']));
+    redirect('/system#job');
+}
+
+return [
+    'id' => 'system', 'title' => 'Sistema', 'path' => '/system', 'order' => 85,
+    'routes' => [
+        'GET /system' => function () {
+            // ---------------------------------------------- comandi di sistema
+            $src = [];
+            foreach (helper_rows(['sys', 'panel-source']) as $r) if (count($r) >= 2) $src[$r[0]] = $r[1];
+            $installed = $src['installed_version'] ?? '-';
+            $avail = $src['source_version'] ?? '-';
+            $problem = ($src['problem'] ?? '-') !== '-' ? $src['problem'] : '';
+            $newer = $avail !== '-' && $installed !== '-' && version_compare($avail, $installed, '>');
+            $job = sys_job();
+            $running = $job && $job['state'] === 'running';
+
+            $cmd = '<section class="card"><h2>Comandi di sistema</h2>
+<h3>Aggiornamento del pannello</h3>
+<dl><dt>Versione installata</dt><dd>' . h($installed) . '</dd>
+<dt>Cartella di origine</dt><dd>' . (($src['source'] ?? '-') !== '-' ? '<code>' . h($src['source']) . '</code>' : '<span class="muted">non registrata</span>') . '</dd>
+<dt>Versione nella cartella</dt><dd>' . h($avail) . ($newer ? ' <span class="badge ok">più recente</span>' : '') . '</dd></dl>
+<p class="muted">Copia i nuovi file nella cartella di origine (la cartella <code>source</code>), poi premi il pulsante:
+viene rilanciato <code>panel/install-panel.sh</code> da quella cartella. Durante l\'aggiornamento il pannello può non
+rispondere per qualche secondo.</p>'
+                . ($problem !== '' ? '<div class="flash warn"><strong>Aggiornamento non disponibile:</strong> ' . h($problem) . '</div>' : '')
+                . ($problem === '' && !$running ? button_form('/system/update', [], $newer ? 'Aggiorna pannello alla ' . $avail : 'Reinstalla pannello', $newer ? 'primary' : '',
+                    'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '')
+                . '</section>';
+
+            $jobBox = '';
+            if ($job) {
+                $jobBox = '<section class="card" id="job" data-running="' . ($running ? '1' : '0') . '"><h2>Ultima operazione</h2>
+<p><b>' . h(sys_job_label($job)) . '</b> · avviata alle ' . h(date('H:i:s', $job['start'])) . ' del ' . h(date('d/m/Y', $job['start']))
+                    . ' · <span id="job-state">' . sys_job_badge($job) . '</span></p>
+<pre class="log" id="job-log">' . h($job['log'] ?: '(nessun messaggio)') . '</pre></section>
+<script>
+(function () {
+  var box = document.getElementById("job");
+  if (!box || box.getAttribute("data-running") !== "1") return;
+  var pre = document.getElementById("job-log");
+  pre.scrollTop = pre.scrollHeight;
+  var t = setInterval(function () {
+    fetch("/system/job", {credentials: "same-origin"}).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j) return;
+      pre.textContent = j.log || "(nessun messaggio)"; pre.scrollTop = pre.scrollHeight;
+      if (j.state !== "running") { clearInterval(t); location.reload(); }
+    }).catch(function () {});  // il pannello può non rispondere durante l\'aggiornamento
+  }, 2000);
+})();
+</script>';
+            }
+
+            // ---------------------------------------------- database di sistema
+            $rows = '';
+            foreach (helper_rows(['db', 'sysdb-list']) as $r) {
+                if (count($r) < 4) continue;
+                $rows .= '<tr><td><code>' . h($r[0]) . '</code></td><td>' . h($r[3] === '-' ? '' : $r[3]) . '</td>'
+                    . '<td class="num">' . h(sys_bytes((int)$r[1])) . '</td><td class="num">' . h($r[2]) . '</td></tr>';
+            }
+            $dbBox = '<section class="card"><h2>Database di sistema</h2>'
+                . ($rows === '' ? '<p class="muted">MariaDB non installato o non raggiungibile.</p>'
+                    : '<table><tr><th>Database</th><th>Uso</th><th class="num">Dimensione</th><th class="num">Tabelle</th></tr>' . $rows . '</table>
+<p class="muted">Database usati da MariaDB e dai servizi installati: sono protetti e non compaiono nella sezione Database.
+La dimensione è quella stimata da MariaDB (dati e indici).</p>') . '</section>';
+
+            // ---------------------------------------------- moduli mancanti dei siti
+            $miss = helper_rows(['sys', 'modules-missing']);
+            $mrows = ''; $pkgs = [];
+            foreach ($miss as $r) {
+                if (count($r) < 6) continue;
+                [$type, $name, $state, $hint, $fix, $sites] = $r;
+                $label = ['nophp' => 'il sito non usa PHP', 'disabled' => 'presente ma non attivo', 'missing' => 'mancante'][$state] ?? $state;
+                $links = implode(' ', array_map(fn($f) => '<a href="/sites/view?fqdn=' . h(urlencode($f)) . '#modules">' . h($f) . '</a>', explode(' ', $sites)));
+                $sel = ''; $act = '';
+                if (str_starts_with($fix, 'pkg:')) {
+                    $p = substr($fix, 4);
+                    if (preg_match(SYS_RE_PKG, $p)) {
+                        $pkgs[] = $p;
+                        $sel = '<input type="checkbox" name="pkg[]" value="' . h($p) . '" form="pkg-form" data-pkg="' . h($p) . '" aria-label="' . h($p) . '">';
+                        $act = '<code>' . h($p) . '</code>';
+                    }
+                } elseif (str_starts_with($fix, 'phpenmod:')) {
+                    [, $v, $m] = explode(':', $fix) + [null, '', ''];
+                    $act = button_form('/system/mod-enable', ['type' => 'php', 'ver' => $v, 'mod' => $m], 'Attiva', 'small', "Attivare il modulo PHP $m per PHP $v?");
+                } elseif (str_starts_with($fix, 'a2enmod:')) {
+                    $m = substr($fix, 8);
+                    $act = button_form('/system/mod-enable', ['type' => 'apache', 'mod' => $m], 'Attiva', 'small', "Attivare il modulo Apache $m?");
+                }
+                $mrows .= '<tr><td>' . $sel . '</td><td>' . h($type) . '</td><td><code>' . h($name) . '</code></td>'
+                    . '<td><span class="badge off">' . h($label) . '</span></td><td>' . $links . '</td>'
+                    . '<td>' . ($act !== '' ? $act : '<small>' . h($hint === '-' ? '' : $hint) . '</small>') . '</td></tr>';
+            }
+            $modBox = '<section class="card" id="modules"><h2>Siti web: moduli mancanti</h2>'
+                . ($mrows === ''
+                    ? '<p class="muted">Nessun modulo mancante. I moduli richiesti si indicano nella scheda di ogni sito («Moduli richiesti dal sito»).</p>'
+                    : '<table><tr><th></th><th>Tipo</th><th>Modulo</th><th>Stato</th><th>Richiesto da</th><th>Pacchetto / azione</th></tr>' . $mrows . '</table>
+<p class="muted">Seleziona i pacchetti da installare (finiscono nel campo qui sotto) oppure scrivili a mano, separati da spazio.
+Sono ammessi solo pacchetti di moduli: <code>phpX.Y-nome</code> e <code>libapache2-mod-nome</code>. Dopo l\'installazione
+PHP-FPM e Apache vengono ricaricati.</p>')
+                . '<form method="post" action="/system/pkg-install" id="pkg-form" data-busy>' . csrf_field() . '
+<div class="row"><label>Pacchetti da installare <input name="pkgs" id="pkgs" placeholder="es. php8.4-intl php8.4-redis" autocomplete="off"></label></div>
+<button class="btn primary"' . ($running ? ' disabled' : '') . '>Installa</button></form>
+<script>
+document.querySelectorAll("input[data-pkg]").forEach(function (c) {
+  c.addEventListener("change", function () {
+    var f = document.getElementById("pkgs"), l = f.value.split(/\s+/).filter(Boolean), p = c.getAttribute("data-pkg");
+    l = l.filter(function (x) { return x !== p; });
+    if (c.checked) l.push(p);
+    f.value = l.join(" ");
+  });
+});
+</script></section>';
+
+            page('Sistema', $cmd . $jobBox . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
+        },
+
+        'GET /system/job' => function () {
+            $j = sys_job();
+            header('Content-Type: application/json');
+            echo json_encode($j ? ['state' => $j['state'], 'rc' => $j['rc'], 'log' => $j['log']] : ['state' => 'none', 'log' => '']);
+            exit;
+        },
+
+        'POST /system/update' => function () {
+            sys_job_start('Aggiornamento del pannello', ['panel-update']);
+        },
+
+        'POST /system/pkg-install' => function () {
+            $list = preg_split('/[\s,]+/', strtolower(post('pkgs')), -1, PREG_SPLIT_NO_EMPTY);
+            foreach ((array)($_POST['pkg'] ?? []) as $p) $list[] = strtolower(trim((string)$p));
+            $list = array_values(array_unique(array_filter($list)));
+            if (!$list) { flash('error', 'Indica almeno un pacchetto da installare.'); redirect('/system#modules'); }
+            if (count($list) > 30) { flash('error', 'Al massimo 30 pacchetti alla volta.'); redirect('/system#modules'); }
+            $bad = array_filter($list, fn($p) => !preg_match(SYS_RE_PKG, $p));
+            if ($bad) {
+                flash('error', 'Pacchetti non ammessi: ' . implode(', ', $bad) . '. Sono ammessi solo phpX.Y-nome e libapache2-mod-nome.');
+                redirect('/system#modules');
+            }
+            sys_job_start('Installazione pacchetti', array_merge(['pkg-install'], $list));
+        },
+
+        'POST /system/mod-enable' => function () {
+            $type = post('type'); $mod = post('mod'); $ver = post('ver');
+            if ($type === 'php' && preg_match('/^[0-9]\.[0-9]+$/', $ver) && preg_match('/^[a-z0-9_]{1,40}$/', $mod)) {
+                run_action("Attivazione del modulo PHP $mod (PHP $ver)", ['sys', 'mod-enable', 'php', $ver, $mod]);
+            } elseif ($type === 'apache' && preg_match('/^[a-z0-9_]{1,40}$/', $mod)) {
+                run_action("Attivazione del modulo Apache $mod", ['sys', 'mod-enable', 'apache', $mod]);
+            } else {
+                flash('error', 'Modulo non valido.');
+            }
+            redirect('/system#modules');
+        },
+    ],
+];

@@ -1,0 +1,178 @@
+
+		
+
+
+# 1. Implementazione dei Servizi
+		
+## 1.1 SITI WEB
+	- Valutare opzione di "clonazione" di un sito
+		- con selezione degli elementi da copiare
+			- dati: copia i file dalla cartella di origine a quella di destinazione
+			- database: copia il database di origine in quello di destinazione
+			- ftp: ...
+	- [FATTO] Prevedere possibilità di utilizzare SSL con certificati autofirmati
+	- [FATTO]  Prevedere possibilità di impostare la root del sito differente dalla cartella di default (deve essere comunque una sua sottodirectory)
+	- [FATTO] Prevedere un campo in cui inserire l'elenco dei pacchetti necessari per il funzionamento del sito.
+		- Implementare controllo che siano installati, elencando quelli mancanti
+			
+	- Servizio Proxy sito web
+		- inoltro a sito su indirizzo esterno al server
+		
+	- [FATTO]  Creazione nuovo sito
+		- Mettere opzione per creare utente FTP
+			
+			
+## 1.2 FTP
+	- [FATTO] Prevedere la creazione di account non legati ad un sito web.
+		- Questo tipo di account possono avere accesso a più percorsi;
+		- Per ogni percorso deve essere possibile specificare il tipo di accesso permesso: "Sola lettura" o "lettura e modifica"
+		- Questi tipi di account possono avere una data/ora di scadenza, una volta raggiunta l'account viene disabilitato
+		- Prevedre un ulteriore parametro che determina il tempo dopo cui eliminare in automatico l'account dopo l'effettiva scadenza (0: lo elimina direttamente; -1 non lo elimina mai; valori >0 indicano i minuti dalla scadenza dopo cui eliminare l'account)
+		- Permettere la riattivazione o modifica della scadenza dell'account
+	
+	- [FATTO] Per gli account legati ad un sito web prevedere le seguenti opzioni di accesso aggiuntive:
+		- [FATTO] Accesso in sola lettura a "httpdpcs"
+		- [FATTO] Accesso in scrittura a "httpdocs" e in sola lettura a "logs"
+		- [FATTO] Accesso in sola lettura a "logs"
+		- [FATTO] Accesso in lettura e scrittura a "logs"
+	- [FATTO] Permettere modifica permessi di accesso su un account esistente (sia esso legato a sito web che no)
+	- [FATTO] Valutare fattibilità per permettre il login utente con chiave pubblica dedicata	
+
+## 1.3 DATABASE
+	- [FATTO] Permettere la creazione di più database per sito
+	- [FATTO] Implementare opzione per permettere l'accesso al singolo database anche dall'esterno (prevedere campo per limitare le network o gli ip da cui permettere l'accesso)
+
+## 1.4 POSTA ELETTRONICA
+	- Prevedere anche l'attivazione e gestione del protocollo POP3
+	- Possibilità di specificare, per singolo dominio, quali protocolli siano attivi;
+	- Possibilità di specificare a livello di casella di posta quali protocolli tra quelli disponibili per il domonio siano attivi
+	- implementare meccanismo di autorisponditore
+		- Periodo di inizio/Fine
+		- Messaggio di risposta
+		- Opzione per rispondere solo 1 volta per mittente o sempre
+		- Attivo/Disattivato
+		- Permettere personalizzazione tutti questi in base al mittente (sia esso a livello di domonio (@xxx) o di specifico indifizzo (io@me.local)
+		
+## 1.5 DOCKER
+	 
+	 > TBD
+
+## 1.6 Nuove Funzionalità
+
+### [FATTO] 1.6.1 DNS Server
+	- [FATTO] Aggiungere script di installazione e configurazione server DNS
+	- [FATTO] Prevedere su pannello web una sezione dedicata da cui sia possibile:
+		- Creare nuova zona
+		- Modificare zona esistente
+	
+
+
+### 1.6.x BACKUP
+	- Punto da definire e approfondire; per il momento considerare mera nota
+	- Implementazione di un sistema di backup che permetta a cadenza impostata di eseguire un salvataggio delle informazioni
+	- Per ogni task di backup deve essere possibile:
+		- Definire cosa vi è incluso
+		- dove il backup deve essere fatto (percorso interno, esterno FTP/FTPS, esterno ssh, ecc)
+		- La cadenza di esecuzione
+		- Il tempo di conservazione delle copie
+		(- Poter specificare un percorso esterno in cui archiviare i backup)
+	
+	
+	- Ogni sito, database, cartella di posta deve avere le proprie impostazioni di bakup
+	- Deve essere possibile anche il backuo 
+	
+	- Il sistema deve essere personalizzabile per singolo elemento i quali possono avere tempistiche e conservazioni differenti
+		
+		
+	
+# 2. Implementazioni nel Pannello di amministrazione
+
+## 2.0 Modifiche di base
+	- [FATTO] Modificare interfaccia in modo che la barra del menu rimanga sempre visibile in alto anche quando si scorre in basso la pagina
+	- 
+
+
+## 2.1 STATO 13
+	- [FATTO] Implementare opzioni per stoppare, avviare o riavviare i vari servizi;
+	- (valutare) raggruppare i servizi per tipologia; prevedre le seguenti tipologie:
+		- Sistema:
+			- SSH
+			- pannello
+			- DKIM
+			- Fail2ban
+			- Webmin
+			- Database
+			
+		- Web server:
+			- Web Server
+			- PHP 8.4
+		- Posta:
+			- Posta (SMTP)
+			- Posta (IMAP)
+		- altri
+			- FTP
+			- Docker
+			- DNS
+
+## 2.1 SITI WEB
+
+	- [*] Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
+	- [*] Modifiche ad interfaccia per modifiche a "root" e "pacchetti necessari"
+	
+
+## 2.2 FTP
+	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+	
+	- [WIP] Gestione account "Usa e getta" (
+		- Possibilità di creazione (da parte di account utente con diritti limitati) di account con scadenza e spazio prefissati;
+	
+## 2.3 DATABASE
+	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+
+## 2.4 POSTA ELETTRONICA
+	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+## 2.5 DOCKER
+	- Aggiungere tasto "backup" su elenco App
+	- Prevedere opzione per impostare un backup automatico dell'App
+		- percorso di destinazione del backup
+		- quando eseguirlo
+		- numero backup da conservare
+	- Nella scheda dell'App, Mostrare elenco ultimi backup con relativo status
+	- [FATTO] Implementare sezione per inviare comandi docker da interfaccia
+		
+
+
+
+
+## 2.6 Nuove implementazioni
+### 2.6.1  Nuove voci di menu
+- Aggiungere una nuova voce al menu "di SISTEMA" in cui mostrare
+	- Sezione "Database di sistema"
+		- elenco dei database di sistema con riportato dimensione e numero tabelle
+	- Altre sezioni saranno definite ed aggiunte successivamente
+
+
+
+### 2.7 Valutazione Nuove funzionalità		
+
+### 2.7.1 Utenti con accessi limitati
+	- Valutazione gestione utenti con diritti limitati ad una "lista di domini" o "funzionalità"
+		- Permettere la creazione di utenti che possano agire solo sugli elementi a lui legati
+
+
+
+			
+# 3. BUG FIX
+
+	- DOCKER
+		- [FATTO] Modifica di funcionamento
+			- Creazione APP
+				- Se la creazione va in errore il testo inserito per il file composer viene perso.
+					- Fare in modo di riportare nella maschera il valore inserito in questo caso in maniera da poter eventualmente correggere l'errore. Riportare anche il nome dell'app che era stato specificato.
+		- [FATTO] Nuova implementazione
+			Prevedere nella sezione "nuova app" un tasto "svuota valori" che svuota i due campi
+			
+
+	
+	
+	

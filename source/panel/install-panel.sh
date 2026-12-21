@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# =============================================================================
+# panel/install-panel.sh - Installa il pannello web di gestione (Server Panel)
+# =============================================================================
+# Richiamato da 02-web-stack.sh; si può anche lanciare da solo:
+#   sudo bash panel/install-panel.sh
+# Il pannello risponde su https://PANEL_IP:PANEL_PORT, solo dagli IP ammessi.
+# =============================================================================
+
+PANEL_SRC="$(dirname "$(readlink -f "$0")")"
+BASE="$(dirname "$PANEL_SRC")"
+# shellcheck source=../lib/common.sh
+source "$BASE/lib/common.sh"
+# shellcheck source=../lib/web.sh
+source "$BASE/lib/web.sh"
+
+require_root
+require_debian
+load_config
+
+PANEL_IP="${PANEL_IP:-}"
+PANEL_PORT="${PANEL_PORT:-8085}"
+PANEL_ALLOWED_IPS="${PANEL_ALLOWED_IPS:-${ADMIN_ALLOWED_IPS:-}}"
+[[ -n "$PANEL_ALLOWED_IPS" ]] || PANEL_ALLOWED_IPS="127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+PANEL_ADMIN_USER="${PANEL_ADMIN_USER:-admin}"
+PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
+SETUP_DIR=/opt/server-setup
+PANEL_DIR=/opt/server-panel
+DATA_DIR=/var/lib/server-panel
+HELPER=/usr/local/sbin/server-panel-helper
+
+# -----------------------------------------------------------------------------
+step "Pannello 1/6 Controlli"
+# -----------------------------------------------------------------------------
+[[ -n "$PANEL_IP" ]] || die "PANEL_IP non impostato in config/server.conf"
+[[ "$PANEL_PORT" =~ ^[0-9]+$ ]] || die "PANEL_PORT non valida: $PANEL_PORT"
+if ! ip_is_local "$PANEL_IP"; then
+  die "L'indirizzo $PANEL_IP non è configurato su nessuna interfaccia di rete.
+       Aggiungilo alla configurazione di rete del server, poi rilancia."
+fi
+[[ -d "/etc/php/$PHP_VER/fpm" ]] || die "PHP $PHP_VER non installato: esegui prima 02-web-stack.sh"
+ok "IP $PANEL_IP presente, porta $PANEL_PORT"
+
+# -----------------------------------------------------------------------------
+step "Pannello 2/6 Script e comando privilegiato"
+# -----------------------------------------------------------------------------
+apt_install sudo openssl "php$PHP_VER-sqlite3"
+# Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
+if [[ "$BASE" != "$SETUP_DIR" ]]; then
+  install -d -m 700 "$SETUP_DIR"
+  cp -a "$BASE"/. "$SETUP_DIR"/
+  # Cartella da cui aggiornare il pannello (Sistema > Aggiorna pannello)
+  install -d -m 755 /etc/server-setup
+  echo "$BASE" >/etc/server-setup/panel-source
+fi
+chown -R root:root "$SETUP_DIR"; chmod -R go-rwx "$SETUP_DIR"
+
+install -m 755 -o root -g root "$PANEL_SRC/server-panel-helper" "$HELPER"
+id panel &>/dev/null || useradd --system --home-dir "$DATA_DIR" --no-create-home --shell /usr/sbin/nologin panel
+cat >/etc/sudoers.d/server-panel <<CONF
+# Generato da install-panel.sh: il pannello può eseguire come root solo l'helper
+Defaults:panel !requiretty
+panel ALL=(root) NOPASSWD: $HELPER
+CONF
+chmod 440 /etc/sudoers.d/server-panel
+visudo -cf /etc/sudoers.d/server-panel >/dev/null || { rm -f /etc/sudoers.d/server-panel; die "Regola sudo non valida"; }
+ok "Helper $HELPER autorizzato per l'utente panel"
+
+# -----------------------------------------------------------------------------
+step "Pannello 3/6 File dell'applicazione"
+# -----------------------------------------------------------------------------
+install -d -m 750 -o root -g panel "$PANEL_DIR"
+rm -rf "${PANEL_DIR:?}"/{app,public,modules,bin}
+cp -a "$PANEL_SRC"/{app,public,modules,bin} "$PANEL_DIR"/
+install -m 640 "$PANEL_SRC/VERSION" "$PANEL_DIR/VERSION"
+chown -R root:panel "$PANEL_DIR"
+find "$PANEL_DIR" -type d -exec chmod 750 {} +
+find "$PANEL_DIR" -type f -exec chmod 640 {} +
+# Apache (www-data) deve solo attraversare la cartella e leggere public/
+chmod 751 "$PANEL_DIR"
+find "$PANEL_DIR/public" -type d -exec chmod 755 {} +
+find "$PANEL_DIR/public" -type f -exec chmod 644 {} +
+install -d -m 700 -o panel -g panel "$DATA_DIR" "$DATA_DIR/sessions"
+
+install -d -m 755 /etc/server-setup
+cat >/etc/server-setup/panel.php <<CONF
+<?php
+// Generato da install-panel.sh - $(date '+%F %T')
+return [
+    'data_dir'        => '$DATA_DIR',
+    'helper'          => '$HELPER',
+    'web_root'        => '${WEB_ROOT:-/home/web}',
+    'sites_meta_dir'  => '$SITES_META_DIR',
+    'mail_hostname'   => '${MAIL_HOSTNAME:-}',
+    'docker_apps_dir' => '${DOCKER_APPS_DIR:-/opt/docker-apps}',
+    'session_timeout' => 1800,
+];
+CONF
+chown root:panel /etc/server-setup/panel.php; chmod 640 /etc/server-setup/panel.php
+install -d -m 755 "$SITES_META_DIR"
+ok "Pannello $(cat "$PANEL_SRC/VERSION") installato in $PANEL_DIR"
+
+# -----------------------------------------------------------------------------
+step "Pannello 4/6 PHP-FPM e certificato"
+# -----------------------------------------------------------------------------
+# Il pannello ha un proprio processo PHP-FPM (servizio server-panel), separato da
+# quello dei siti: il servizio php-fpm di Debian ha /etc in sola lettura
+# (ProtectSystem=full) e il pannello deve poter modificare la configurazione.
+for v in $(php_installed_versions); do
+  if [[ -f "/etc/php/$v/fpm/pool.d/server-panel.conf" ]]; then
+    rm -f "/etc/php/$v/fpm/pool.d/server-panel.conf"; systemctl reload "php$v-fpm"
+  fi
+done
+install -d -m 755 /etc/server-panel
+cat >/etc/server-panel/php-fpm.conf <<CONF
+; Generato da install-panel.sh
+[global]
+pid = /run/server-panel/php-fpm.pid
+error_log = $DATA_DIR/php-fpm.log
+daemonize = no
+
+[server-panel]
+user  = panel
+group = panel
+listen = /run/server-panel/fpm.sock
+listen.owner = www-data
+listen.group = www-data
+listen.mode  = 0660
+pm = ondemand
+pm.max_children = 5
+pm.process_idle_timeout = 60s
+chdir = /
+php_admin_value[session.save_path] = $DATA_DIR/sessions
+php_admin_value[session.gc_maxlifetime] = 3600
+php_admin_value[error_log] = $DATA_DIR/php_error.log
+php_admin_flag[log_errors] = on
+php_admin_flag[display_errors] = off
+php_admin_flag[file_uploads] = off
+php_admin_value[max_execution_time] = 600
+CONF
+cat >/etc/systemd/system/server-panel.service <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel (PHP-FPM $PHP_VER)
+After=network.target
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/php-fpm$PHP_VER --nodaemonize --fpm-config /etc/server-panel/php-fpm.conf
+ExecReload=/bin/kill -USR2 \$MAINPID
+RuntimeDirectory=server-panel
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+CONF
+systemctl daemon-reload
+systemctl enable server-panel >/dev/null 2>&1
+systemctl restart server-panel
+systemctl is-active --quiet server-panel || die "Il servizio server-panel non è partito: journalctl -u server-panel"
+
+SSL_DIR=/etc/ssl/server-panel
+cert_text="$(openssl x509 -in "$SSL_DIR/cert.pem" -noout -text 2>/dev/null || true)"
+if [[ "$cert_text" != *"IP Address:$PANEL_IP"* || "$cert_text" != *"CA:FALSE"* ]]; then
+  install -d -m 755 "$SSL_DIR"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -sha256 \
+    -keyout "$SSL_DIR/key.pem" -out "$SSL_DIR/cert.pem" \
+    -subj "/CN=$PANEL_IP/O=Server Panel" -addext "subjectAltName=IP:$PANEL_IP" -addext "basicConstraints=critical,CA:FALSE" 2>/dev/null
+  chmod 600 "$SSL_DIR/key.pem"
+  ok "Certificato autofirmato creato (valido 10 anni)"
+fi
+
+# -----------------------------------------------------------------------------
+step "Pannello 5/6 Apache e firewall"
+# -----------------------------------------------------------------------------
+cat >/etc/apache2/sites-available/server-panel.conf <<CONF
+# Generato da install-panel.sh - pannello di gestione
+Listen $PANEL_IP:$PANEL_PORT https
+
+<VirtualHost $PANEL_IP:$PANEL_PORT>
+    ServerName $PANEL_IP
+    DocumentRoot $PANEL_DIR/public
+    SSLEngine on
+    SSLCertificateFile    $SSL_DIR/cert.pem
+    SSLCertificateKeyFile $SSL_DIR/key.pem
+    ErrorLog  \${APACHE_LOG_DIR}/server-panel-error.log
+    CustomLog \${APACHE_LOG_DIR}/server-panel-access.log combined
+    # Le operazioni (es. certificati) possono richiedere tempo
+    ProxyTimeout 600
+    Header always set Strict-Transport-Security "max-age=31536000"
+
+    <Directory $PANEL_DIR/public>
+        Options -Indexes
+        AllowOverride None
+        Require ip $PANEL_ALLOWED_IPS
+        DirectoryIndex index.php
+        FallbackResource /index.php
+        <FilesMatch "\.php$">
+            SetHandler "proxy:unix:/run/server-panel/fpm.sock|fcgi://server-panel"
+        </FilesMatch>
+    </Directory>
+</VirtualHost>
+CONF
+a2ensite -q server-panel >/dev/null
+reload_apache
+systemctl restart apache2
+
+if command -v ufw &>/dev/null && [[ "$(ufw status)" == *"Status: active"* ]]; then
+  for src in $PANEL_ALLOWED_IPS; do
+    ufw allow from "$src" to "$PANEL_IP" port "$PANEL_PORT" proto tcp comment "Server Panel" >/dev/null
+  done
+  ok "Firewall: porta $PANEL_PORT aperta per $PANEL_ALLOWED_IPS"
+fi
+
+# -----------------------------------------------------------------------------
+step "Pannello 6/6 Amministratore"
+# -----------------------------------------------------------------------------
+cli() { runuser -u panel -- php "$PANEL_DIR/bin/panel-user.php" "$@"; }
+if [[ -z "$(cli list)" ]]; then
+  cred="$(cli add "$PANEL_ADMIN_USER")"
+  save_secret PANEL_ADMIN_USER "$PANEL_ADMIN_USER"
+  save_secret PANEL_ADMIN_PASSWORD "${cred#*:}"
+  ok "Creato l'utente $PANEL_ADMIN_USER (password in /root/.server-setup-secrets)"
+else
+  info "Utenti del pannello già presenti"
+fi
+
+cat <<SUM
+
+  Pannello:  https://$PANEL_IP:$PANEL_PORT
+  Accesso:   utente $PANEL_ADMIN_USER, password in /root/.server-setup-secrets
+  Ammessi:   $PANEL_ALLOWED_IPS
+  Il certificato è autofirmato: al primo accesso il browser chiede di accettarlo.
+
+  Utenti del pannello da riga di comando:
+    sudo -u panel php $PANEL_DIR/bin/panel-user.php add|passwd|del|list <utente>
+
+SUM
+ok "Pannello pronto"

@@ -1,0 +1,502 @@
+# Script di configurazione server Debian
+
+Script bash per configurare una Debian 12 o 13 appena installata con:
+
+1. **SSH sicuro, firewall, fail2ban e Webmin** (`01-ssh-webmin.sh`)
+2. **Apache + PHP-FPM multi versione + MariaDB + phpMyAdmin** (`02-web-stack.sh`), con `add-site.sh` per creare i siti e Let's Encrypt e `db-admin.sh` per i database
+3. **Posta con Postfix + Dovecot**, domini e caselle su MariaDB (`03-mail-server.sh`), con `mail-admin.sh` per gestirli
+4. **Server FTPS con Pure-FTPd** e SFTP con chiave, account legati ai siti o liberi con scadenza (`04-ftp-server.sh`), con `ftp-admin.sh` per gestirli
+5. **Docker Engine e Compose** (`05-docker.sh`), con `docker-admin.sh` per container e app
+6. **Server DNS autorevole PowerDNS**, zone su MariaDB (`06-dns-server.sh`), con `dns-admin.sh` per zone e record
+7. **Pannello web** per gestire siti, database, FTP, posta, Docker e DNS, installato insieme al web server su `https://PANEL_IP:8085`
+
+Testati in container Debian 12 (bookworm) e Debian 13 (trixie) con systemd.
+
+## Struttura
+
+```
+linux-server-setup/
+├── 01-ssh-webmin.sh          script 1
+├── 02-web-stack.sh           script 2
+├── 03-mail-server.sh         script 3
+├── 04-ftp-server.sh          script 4
+├── 05-docker.sh              script 5
+├── 06-dns-server.sh          script 6
+├── add-site.sh               crea/aggiorna un sito
+├── site-ctl.sh               sospende, riattiva o elimina un sito
+├── sys-admin.sh              operazioni di sistema (aggiornamento pannello, moduli, pacchetti)
+├── db-admin.sh               gestisce database e utenti MariaDB
+├── mail-admin.sh             gestisce domini, caselle e alias
+├── ftp-admin.sh              gestisce gli account FTP
+├── docker-admin.sh           gestisce container e app Docker Compose
+├── dns-admin.sh              gestisce zone e record DNS
+├── panel/                    pannello web (installato da 02-web-stack.sh)
+├── config/server.conf.example
+└── lib/
+    ├── common.sh             funzioni comuni (log, apt, backup, password)
+    ├── web.sh                funzioni Apache / PHP / Let's Encrypt
+    └── mail.sh               funzioni DKIM e record DNS della posta
+```
+
+## Preparazione
+
+```bash
+# copia la cartella sul server (es. con scp) e poi:
+cd linux-server-setup
+sed -i 's/\r$//' *.sh lib/*.sh config/*   # solo se i file arrivano da Windows (CRLF)
+cp config/server.conf.example config/server.conf
+nano config/server.conf                    # imposta i tuoi valori
+```
+
+Esegui sempre gli script come root, nell'ordine:
+
+```bash
+sudo bash 01-ssh-webmin.sh
+sudo bash 02-web-stack.sh
+sudo bash 03-mail-server.sh
+sudo bash 04-ftp-server.sh
+```
+
+Gli script si possono rilanciare: rigenerano le configurazioni e non toccano dati, siti e caselle.
+Prima di modificare un file di sistema ne salvano una copia in `/root/server-setup-backup/`.
+Le password generate (utente admin, `dbadmin`, utente del database di posta) sono in `/root/.server-setup-secrets` (leggibile solo da root).
+Il log di tutte le operazioni è in `/var/log/server-setup.log`.
+Con `ASSUME_YES="yes"` gli script non fanno domande e confermano anche le eliminazioni (es. `mail-admin.sh domain-del`).
+
+## Script 1: SSH e Webmin
+
+- Hostname, fuso orario, aggiornamento del sistema e aggiornamenti di sicurezza automatici.
+- Utente amministratore (`ADMIN_USER`) nel gruppo sudo, con la tua chiave pubblica (`ADMIN_SSH_PUBKEY`).
+- SSH configurato in `/etc/ssh/sshd_config.d/00-server-setup.conf`: porta, login di root, password sì/no.
+  **Protezione:** se imposti `SSH_PASSWORD_AUTH="no"` ma nessun utente ha una chiave autorizzata, lo script lascia attive le password.
+- Firewall ufw (solo SSH e Webmin aperti, eventualmente limitati a `ADMIN_ALLOWED_IPS`) e fail2ban.
+- Webmin dal repository ufficiale, su `https://IP:10000`. Si accede con root o con un utente sudo.
+
+> Prima di chiudere la sessione SSH, apri un secondo terminale e verifica di riuscire ad entrare.
+
+## Script 2: web
+
+- Apache con `mpm_event` e PHP tramite PHP-FPM (`proxy_fcgi`), niente mod_php.
+- Versioni PHP in `PHP_VERSIONS` (es. `"8.4 8.3"`). La versione inclusa in Debian (8.4 su Debian 13, 8.2 su Debian 12)
+  non richiede repository esterni; le altre vengono dal repository Sury (`packages.sury.org`), aggiunto solo se serve.
+  Nota: secondo php.net i pacchetti Sury contengono patch non ufficiali, tra cui telemetria nei moduli Apache e FPM.
+- MariaDB: root accede solo da `sudo mariadb`; per phpMyAdmin viene creato l'utente `dbadmin`.
+- phpMyAdmin su `PHPMYADMIN_ALIAS` (default `/phpmyadmin`, meglio cambiarlo), eventualmente limitato a `PHPMYADMIN_ALLOWED_IPS`.
+
+### Creare un sito
+
+```bash
+sudo bash add-site.sh <dominio> <host> [opzioni]
+
+sudo bash add-site.sh esempio.it www --ssl --db      # www.esempio.it + esempio.it, HTTPS, database
+sudo bash add-site.sh esempio.it blog --php 8.3      # blog.esempio.it con PHP 8.3
+sudo bash add-site.sh esempio.it static --no-php     # sito statico
+sudo bash add-site.sh esempio.it www --php 8.4       # rilanciato: cambia versione PHP
+sudo bash site-ctl.sh esempio.it www disable          # sospende il sito
+sudo bash site-ctl.sh esempio.it www enable           # lo riattiva
+sudo bash site-ctl.sh esempio.it www delete --delete-files --drop-db
+sudo bash site-ctl.sh esempio.it www modules --php "intl gd" --apache "rewrite headers"   # moduli richiesti
+sudo bash site-ctl.sh esempio.it www modules-check    # indica i moduli mancanti e come attivarli
+```
+
+**Moduli richiesti dal sito.** Con `site-ctl.sh modules` (o dalla scheda del sito nel pannello) si salva l'elenco
+dei moduli PHP e Apache di cui il sito ha bisogno. `modules-check` li verifica: i moduli PHP sulla versione PHP del
+sito (`php-fpmX.Y -m`), quelli Apache con `apache2ctl -M`. Per ogni modulo mancante indica se è presente ma non
+attivo (con il comando `phpenmod` o `a2enmod` da lanciare) o se va installato (con il pacchetto `phpX.Y-...`).
+Lo script non installa né attiva nulla da solo.
+
+**Operazioni di sistema** (`sys-admin.sh`, usate dalla voce Sistema del pannello):
+
+```bash
+sudo bash sys-admin.sh modules-missing                 # moduli mancanti di tutti i siti, con i siti che li richiedono
+sudo bash sys-admin.sh pkg-install php8.4-intl php8.4-redis   # solo pacchetti phpX.Y-... e libapache2-mod-...
+sudo bash sys-admin.sh mod-enable php 8.4 calendar     # attiva un modulo già installato
+sudo bash sys-admin.sh mod-enable apache headers
+sudo bash sys-admin.sh panel-update                    # rilancia install-panel.sh dalla cartella di origine
+```
+
+`install-panel.sh` ricorda la cartella da cui è stato lanciato (`/etc/server-setup/panel-source`). Per aggiornare
+il pannello dal pannello stesso basta copiare i nuovi file in quella cartella e premere «Aggiorna pannello» in
+Sistema. Per sicurezza la cartella e i suoi file devono appartenere a root e non essere modificabili da altri utenti
+(altrimenti chiunque potesse scriverci farebbe eseguire comandi come root): se li copi con un altro utente, esegui
+`chown -R root:root <cartella> && chmod -R go-w <cartella>`. Aggiornamento e installazione dei pacchetti girano in
+un servizio a parte (`server-panel-job`), quindi continuano anche se il pannello si riavvia; il registro è in
+`/var/log/server-panel/job.log`.
+
+Rilanciando `add-site.sh` su un sito esistente, le opzioni non indicate restano quelle salvate
+(versione PHP, alias); `--no-alias` toglie gli alias aggiuntivi.
+I dati di ogni sito sono in `/etc/server-setup/sites/<host.dominio>.conf`, letti anche dal pannello.
+
+| Opzione       | Effetto |
+|---------------|---------|
+| `--php X.Y`   | versione PHP del sito (default `PHP_DEFAULT_VERSION`) |
+| `--no-php`    | sito statico |
+| `--alias NOME`| ServerAlias aggiuntivo (ripetibile); con host `www` il dominio nudo è aggiunto in automatico |
+| `--no-alias`  | rimuove gli alias aggiuntivi salvati |
+| `--ssl`       | certificato Let's Encrypt (serve `LE_EMAIL`) e redirect HTTP → HTTPS |
+| `--ssl-self`  | certificato autofirmato creato dallo script e redirect HTTP → HTTPS (siti interni o di prova) |
+| `--renew-cert`| ricrea il certificato autofirmato |
+| `--no-ssl`    | torna al solo HTTP |
+| `--db`        | database e utente MariaDB dedicati, credenziali in `db-credentials.txt` |
+| `--proxy PORTA` | inoltra il sito a un servizio su `127.0.0.1:PORTA` (es. un'app Docker), senza PHP; con `--ssl` diventa HTTPS |
+| `--no-proxy`  | toglie l'inoltro |
+| `--docroot PERCORSO` | radice del sito in una sottocartella di httpdocs (es. `public`), creata se manca; deve restare dentro httpdocs. `--docroot /` torna a httpdocs |
+
+Ogni sito ha:
+
+```
+/home/web/<dominio>/<host>/
+├── httpdocs/            file del sito e radice di default (proprietario w_<dominio>, gruppo www-data)
+├── logs/                access.log, error.log, php_error.log (rotazione settimanale)
+├── tmp/                 upload e sessioni PHP
+└── db-credentials.txt   se creato con --db (solo root)
+```
+
+PHP gira con un pool FPM dedicato per sito, con l'utente `w_<dominio>` e `open_basedir` limitato alle sue cartelle.
+Con `--docroot` Apache serve solo la sottocartella indicata, mentre PHP può comunque leggere tutto httpdocs
+(utile per framework con cartella `public`). La radice scelta resta salvata quando si rilancia lo script.
+Per `--ssl` il DNS del sito deve già puntare al server e la porta 80 deve essere raggiungibile.
+Certbot viene installato alla prima richiesta e rinnova i certificati in automatico.
+
+**Certificato autofirmato** (`--ssl-self`): utile per siti interni, di prova o non ancora raggiungibili da Internet,
+dove Let's Encrypt non può verificare il dominio. Il certificato (chiave EC P-256) contiene il nome del sito e
+tutti gli alias, e sta in `/etc/ssl/server-setup/<host.dominio>/`. Dura `SELF_SIGNED_DAYS` giorni (default 825,
+il massimo accettato dai dispositivi Apple). Viene ricreato da solo quando cambiano gli alias o quando
+mancano meno di 30 giorni alla scadenza e si rilancia `add-site.sh`. I browser mostrano un avviso finché il
+certificato non viene accettato; per questo non viene inviato l'header HSTS.
+Con `--ssl` si passa a Let's Encrypt: se la richiesta non riesce, il sito resta con il certificato autofirmato.
+
+### Database
+
+`db-admin.sh` gestisce database e utenti MariaDB, anche non legati a un sito
+(gestionali, report, applicazioni esterne):
+
+```bash
+sudo bash db-admin.sh db-add gestionale                # crea il database (utf8mb4)
+sudo bash db-admin.sh db-add shop --site www.esempio.it # database del sito: www_esempio_it_shop
+sudo bash db-admin.sh user-add gest_app gestionale     # utente con tutti i permessi sul database
+sudo bash db-admin.sh grant gest_app report            # accesso anche a un altro database
+sudo bash db-admin.sh revoke gest_app report
+sudo bash db-admin.sh user-passwd gest_app
+sudo bash db-admin.sh db-list                          # dimensione, tabelle e sito collegato
+sudo bash db-admin.sh user-list
+sudo bash db-admin.sh help
+```
+
+- Un sito può avere più database: oltre a quello creato con `add-site.sh --db` (chiamato come il sito,
+  es. `www_esempio_it`) se ne aggiungono altri con `db-add <nome> --site <sito>`, che si chiamano
+  `<prefisso del sito>_<nome>`. `site-ctl.sh delete --drop-db` li elimina tutti, insieme agli utenti con lo
+  stesso nome.
+- La password viene chiesta (vuota = generata); minimo 10 caratteri, senza apici né barre rovesciate.
+- Gli utenti si collegano da questo server (`localhost`). Per renderli raggiungibili dall'esterno vedi sotto.
+- Nomi: lettere minuscole, numeri e `_` (database fino a 64 caratteri, utenti fino a 32).
+- I database di sistema, della posta, dell'FTP e del DNS e i loro utenti (`root`, `dbadmin`, `mailuser`,
+  `ftpuser`, `pdns`) sono protetti. Eliminando il database di un sito, il sito resta ma perde il collegamento al database.
+
+#### Database raggiungibili dall'esterno
+
+Con `DB_REMOTE="yes"` in `server.conf` e `sudo bash db-admin.sh remote-setup` (lo fa anche `02-web-stack.sh`):
+
+- MariaDB ascolta in rete (`DB_REMOTE_BIND`, default tutti gli indirizzi) sulla porta 3306, con un certificato
+  TLS in `/etc/mysql/ssl` (autofirmato, nome `DB_REMOTE_HOSTNAME`). Con `DB_REMOTE_REQUIRE_TLS="yes"` (default)
+  le connessioni remote senza cifratura vengono rifiutate.
+- Nessun utente è raggiungibile finché non gli si assegna una rete: ogni utente può avere più IP o reti IPv4
+  (`/8`-`/32`) o IP IPv6 singoli. Stessa password e stessi database dell'accesso locale.
+- Il firewall (ufw) apre la 3306 solo alle reti assegnate e si aggiorna a ogni modifica.
+- Gli utenti protetti (`root`, `dbadmin`, posta, FTP, DNS) non possono essere resi raggiungibili.
+
+```bash
+sudo bash db-admin.sh host-add shopuser 203.0.113.10      # un IP
+sudo bash db-admin.sh host-add shopuser 192.168.10.0/24   # una rete
+sudo bash db-admin.sh host-del shopuser 192.168.10.0/24
+```
+
+Nel client: host del server, porta 3306, TLS attivo. Il certificato è autofirmato: copia
+`/etc/mysql/ssl/server-cert.pem` sul client e usalo come CA (es. `mariadb --ssl-ca=server-cert.pem`), oppure
+disattiva la verifica del certificato. Per tornare indietro: `DB_REMOTE="no"` e di nuovo `remote-setup`.
+
+## Script 3: posta
+
+- Postfix con domini, caselle e alias letti da MariaDB (database `mailserver`, utente in sola lettura `mailuser`).
+- Dovecot per IMAP (143/993), opzionalmente POP3, consegna via LMTP e autenticazione SMTP.
+  Debian 13 usa Dovecot 2.4 (sintassi nuova), Debian 12 la 2.3: lo script scrive la configurazione giusta.
+- Invio dai client sulle porte 587 (STARTTLS) e 465 (SSL), solo autenticati e solo con il proprio indirizzo o un suo alias.
+- **Quote per casella** (`quota_mb` nel database, 0 = illimitata), applicate da Dovecot con il driver `count`.
+  Postfix chiede a Dovecot (servizio `quota-status`) se la casella è piena e in quel caso rifiuta il messaggio
+  già in SMTP con `552 5.2.2 Mailbox is full`, così il mittente riceve subito l'avviso. È concesso un margine del 10%
+  per l'ultimo messaggio. I client IMAP vedono quota e spazio usato.
+- Caselle in `/var/vmail/<dominio>/<utente>/Maildir`, cartelle Drafts, Sent, Junk, Trash e Archive create in automatico.
+- Firma DKIM con OpenDKIM: ogni dominio ha la sua chiave (selettore `DKIM_SELECTOR`, default `mail`),
+  creata in automatico da `mail-admin.sh domain-add`. OpenDKIM verifica anche le firme della posta in arrivo.
+- Certificato Let's Encrypt per `MAIL_HOSTNAME` (con `MAIL_SSL="yes"`); se non è ottenibile usa quello autofirmato e si può rilanciare.
+
+### Gestire la posta
+
+```bash
+sudo bash mail-admin.sh domain-add esempio.it
+sudo bash mail-admin.sh user-add info@esempio.it          # chiede la password (vuota = generata)
+sudo bash mail-admin.sh user-passwd info@esempio.it
+sudo bash mail-admin.sh alias-add vendite@esempio.it info@esempio.it
+sudo bash mail-admin.sh alias-add @esempio.it info@esempio.it   # catch-all
+sudo bash mail-admin.sh user-list esempio.it
+sudo bash mail-admin.sh user-quota info@esempio.it 2048      # quota 2 GB (0 = illimitata)
+sudo bash mail-admin.sh quota esempio.it                     # spazio usato e quota
+sudo bash mail-admin.sh dns esempio.it                     # record DNS da creare
+sudo bash mail-admin.sh dkim-check esempio.it              # verifica il DKIM pubblicato
+sudo bash mail-admin.sh help                               # tutti i comandi
+```
+
+Nei client di posta il nome utente è l'indirizzo email completo.
+
+### DNS necessari
+
+`mail-admin.sh domain-add` (e in seguito `mail-admin.sh dns <dominio>`) stampa i record già compilati:
+
+| Record | Nome | Valore |
+|--------|------|--------|
+| A      | `mail.esempio.it` | IP del server (una volta sola) |
+| MX     | `esempio.it` | `10 mail.esempio.it` |
+| TXT (SPF)   | `esempio.it` | `v=spf1 mx -all` |
+| TXT (DKIM)  | `mail._domainkey.esempio.it` | `v=DKIM1; h=sha256; k=rsa; s=email; p=MIIB...` (stampato dallo script) |
+| TXT (DMARC) | `_dmarc.esempio.it` | `v=DMARC1; p=none; adkim=r; aspf=r` |
+| PTR    | IP del server | `mail.esempio.it` (si chiede al provider) |
+
+La chiave DKIM a 2048 bit supera i 255 caratteri: la maggior parte dei pannelli DNS accetta il valore intero,
+altri chiedono di dividerlo in più stringhe tra virgolette. Dopo la pubblicazione controlla con `mail-admin.sh dkim-check`.
+
+Per DMARC conviene partire con `DMARC_POLICY="none"` (solo monitoraggio, meglio se con `DMARC_RUA` per ricevere i report)
+e passare a `quarantine` o `reject` quando i report mostrano SPF e DKIM corretti.
+Una prova completa si può fare inviando un messaggio a un servizio come mail-tester.com.
+
+## Script 4: FTPS
+
+- Pure-FTPd con autenticazione su MariaDB (database `ftpserver`, utente in sola lettura `ftpuser`); nessun accesso per gli utenti di sistema.
+- Solo **FTP esplicito su TLS** sulla porta 21: con `FTP_TLS_LEVEL="3"` (default) sono cifrati sia il login sia i trasferimenti,
+  con `2` solo il login. Le connessioni in chiaro vengono rifiutate.
+- Modalità passiva sulle porte `FTP_PASSIVE_PORTS` (default 30000-30100), aperte nel firewall insieme alla 21.
+  Se il server è dietro NAT imposta `FTP_PASSIVE_IP` con l'IP pubblico.
+- Certificato Let's Encrypt per `FTP_HOSTNAME` (con `FTP_SSL="yes"`), rinnovato in automatico; altrimenti autofirmato.
+- fail2ban protegge anche l'FTP.
+- Due tipi di account:
+  - **legati a un sito** creato con `add-site.sh`: scrivono con l'utente del dominio, quindi i file caricati sono
+    subito serviti da Apache e PHP. Accesso a scelta: `full` (tutto il sito), `httpdocs`, `httpdocs-ro`
+    (httpdocs in sola lettura), `httpdocs-logs` (httpdocs in lettura e modifica, logs in sola lettura),
+    `logs` (solo logs, lettura e modifica), `logs-ro` (solo logs, sola lettura);
+  - **liberi**, non legati a un sito: uno o più percorsi, ognuno in **sola lettura** (`--ro`) o in **lettura e
+    modifica** (`--rw`). I percorsi devono stare dentro `FTP_FREE_ROOTS` (default `/srv/ftp` e `/home/web`);
+    con `--create` le cartelle mancanti vengono create, ma solo dentro `FTP_DATA_ROOT` (`/srv/ftp`).
+- Ogni account vede solo la sua cartella `FTP_ACCOUNTS_ROOT/<utente>` (default `/srv/ftp-accounts`), dove i
+  percorsi permessi sono montati con `mount --bind` (in sola lettura quando richiesto, quindi la sola lettura vale
+  anche per l'utente proprietario dei file). Il servizio `ftp-mounts` li ricrea a ogni avvio.
+  Per gli account liberi i permessi sui file sono dati con le ACL (`setfacl`), tolte quando si toglie il percorso.
+- I permessi si cambiano in qualsiasi momento (`user-access` per gli account di sito, `path-add`, `path-mode` e
+  `path-del` per quelli liberi); le sessioni aperte vengono aggiornate o chiuse.
+- **Scadenza** (data e ora, facoltativa): alla scadenza l'account non entra più e viene disattivato dal timer
+  `ftp-expire` (ogni minuto), che chiude anche le sessioni aperte. `--delete-after` indica quando eliminarlo:
+  `-1` mai (default), `0` subito, un numero = minuti dopo la scadenza. Con `user-expire` si cambia la scadenza o
+  si riattiva un account scaduto. Eliminando un account i file restano sempre.
+- **Disattivazione manuale** (`user-disable`, o il tasto Disattiva nel pannello): l'account non entra più, senza
+  bisogno di una scadenza. Un account disattivato a mano non scade e non viene mai eliminato in automatico, finché
+  non lo si riattiva con `user-enable`.
+- Eliminando un sito con `site-ctl.sh delete` si eliminano i suoi account e si tolgono agli account liberi i
+  percorsi dentro il sito.
+- **SFTP con chiave pubblica** (`FTP_SFTP="yes"`): ogni account può avere una chiave dedicata e collegarsi con
+  SFTP sulla porta SSH, chiuso nella stessa cartella e con gli stessi permessi dell'FTPS. Solo SFTP (niente shell,
+  tunnel o inoltri), solo con la chiave: la password dell'account vale solo per l'FTPS. La chiave funziona solo
+  finché l'account è attivo e non scaduto. Se SSH è limitato da `ADMIN_ALLOWED_IPS`, gli utenti SFTP devono
+  collegarsi da quegli indirizzi.
+
+```bash
+sudo bash ftp-admin.sh user-add mario www.esempio.it                    # tutto il sito
+sudo bash ftp-admin.sh user-add grafico www.esempio.it httpdocs-logs    # httpdocs + logs in lettura
+sudo bash ftp-admin.sh user-access grafico httpdocs-ro                  # cambia i permessi
+sudo bash ftp-admin.sh free-add ospite --ro /srv/ftp/listini --rw /srv/ftp/ospite --create \
+     --expires "2027-01-31 18:00" --delete-after 1440                   # account libero con scadenza
+sudo bash ftp-admin.sh path-mode ospite /srv/ftp/listini rw
+sudo bash ftp-admin.sh user-expire ospite "2027-03-31 18:00"            # proroga o riattiva
+sudo bash ftp-admin.sh user-key ospite < id_ed25519.pub                 # chiave SFTP
+sudo bash ftp-admin.sh user-show ospite
+sudo bash ftp-admin.sh user-list
+sudo bash ftp-admin.sh help
+```
+
+**Aggiornamento da una versione precedente**: rilancia `04-ftp-server.sh`. Gli account esistenti vengono
+convertiti (cartella del sito → `full`, solo httpdocs → `httpdocs`). Attenzione: gli account «solo httpdocs» ora
+vedono una cartella `httpdocs` invece dei file direttamente nella radice, quindi va aggiornato il percorso remoto
+nei client o negli script di pubblicazione.
+
+Nel client (es. FileZilla): server `FTP_HOSTNAME`, porta 21, crittografia «Richiedi FTP esplicito su TLS».
+Per SFTP: protocollo SFTP, porta SSH, utente dell'account e la sua chiave privata (`sftp -P 22 ospite@FTP_HOSTNAME`).
+
+## Script 5: Docker
+
+```bash
+sudo bash 05-docker.sh
+```
+
+- Installa Docker Engine, Compose e Buildx dal repository ufficiale `download.docker.com`
+  (rimuove prima, chiedendo conferma, i pacchetti Debian in conflitto come `docker.io`).
+- Imposta in `/etc/docker/daemon.json` la rotazione dei log dei container (`DOCKER_LOG_MAX_SIZE`, `DOCKER_LOG_MAX_FILES`);
+  le altre impostazioni già presenti nel file restano.
+- **Porte solo locali.** Docker scrive regole proprie nel firewall e scavalca ufw: una porta pubblicata
+  su tutti gli indirizzi sarebbe raggiungibile da Internet anche con il firewall attivo. Con
+  `DOCKER_LOCAL_PORTS_ONLY="yes"` (default) le porte dei container vengono pubblicate solo su `127.0.0.1`
+  e si rendono accessibili con un sito che inoltra alla porta (`add-site.sh --proxy`), anche con HTTPS.
+  L'impostazione vale per le reti create dopo l'installazione: le app avviate prima vanno ricreate.
+- `DOCKER_USERS` aggiunge utenti al gruppo `docker` (equivale a dare loro accesso root).
+
+Ogni app Compose ha una cartella in `/opt/docker-apps/<app>/` con il suo `compose.yaml`;
+i percorsi relativi (`./dati`) finiscono in quella cartella.
+
+```bash
+sudo bash docker-admin.sh app-add gitea compose.yaml   # crea l'app (controlla il file)
+sudo bash docker-admin.sh app-up gitea                 # avvia o applica le modifiche
+sudo bash add-site.sh esempio.it git --proxy 3000 --ssl  # pubblica la porta 3000 su https://git.esempio.it
+sudo bash docker-admin.sh app-update gitea             # scarica le nuove immagini e ricrea i container
+sudo bash docker-admin.sh app-edit gitea nuovo.yaml    # sostituisce il file (copia in compose.yaml.bak)
+sudo bash docker-admin.sh app-logs gitea 100
+sudo bash docker-admin.sh app-del gitea                # elimina i container; volumi e cartella restano
+sudo bash docker-admin.sh app-del gitea --data         # elimina anche volumi e cartella
+sudo bash docker-admin.sh ps                           # tutti i container
+sudo bash docker-admin.sh stop nome-container
+sudo bash docker-admin.sh help
+```
+
+**Console.** Nella pagina Docker del pannello (o con `docker-admin.sh cmd ...`) si possono lanciare comandi
+docker, senza shell e con un limite di 60 secondi:
+
+- ammessi: `ps`, `images`, `inspect`, `logs` (senza `-f`), `stats` (sempre `--no-stream`), `top`, `port`, `diff`,
+  `version`, `info`, `start`, `stop`, `restart`, `pause`, `unpause`, `kill`, `rm`, `rmi`, `rename`, `pull`, `tag`,
+  `exec` e i sottocomandi `container`, `image`, `network`, `volume`, `system df`;
+- non ammessi, perché darebbero accesso root al server: `run`, `create`, `cp`, `compose`, `build`, `save`/`load`,
+  `login` e le opzioni globali (`-H`, `--context`...). Per creare container si usano le app Compose, che sono
+  controllate;
+- `exec` funziona solo nei container non privilegiati che non montano cartelle del server fuori da
+  `DOCKER_APPS_DIR` (es. `exec gitea-server-1 gitea admin user list`);
+- ogni comando finisce nel registro operazioni del pannello.
+
+```bash
+sudo bash docker-admin.sh cmd ps -a
+sudo bash docker-admin.sh cmd exec gitea-server-1 sh -c "ls -la /data"
+```
+
+Prima di salvare un file compose, `docker-admin.sh` lo controlla e rifiuta ciò che darebbe ai container
+accesso al server: `privileged`, `cap_add`, `devices`, `security_opt` con `unconfined`, rete/pid/ipc `host`,
+cartelle montate fuori dalla cartella dell'app (compreso `/var/run/docker.sock`), `env_file`/`extends`/`include`
+e, con le porte solo locali, porte pubblicate su indirizzi diversi da `127.0.0.1`.
+Da terminale `--no-check` salta il controllo; dal pannello il controllo è sempre attivo.
+
+## Script 6: DNS
+
+```bash
+sudo bash 06-dns-server.sh
+```
+
+- **PowerDNS** autorevole con zone e record in MariaDB (database `powerdns`, utente `pdns`).
+  Risponde solo per i domini che gestisce: non fa da DNS ricorsivo (le altre richieste ricevono REFUSED).
+- In `DNS_NS` vanno i nameserver dei domini: il primo è questo server. I registrar ne chiedono almeno due,
+  su macchine diverse: il secondo può essere un altro server o un servizio di DNS secondario.
+  Gli IP dei secondari vanno in `DNS_SECONDARY_IPS`: possono copiare le zone (AXFR) e ricevono una notifica
+  a ogni modifica. Per gli altri il trasferimento delle zone è bloccato.
+- Apre la porta 53 (UDP e TCP) se ufw è attivo. Se systemd-resolved occupa la porta, ne disattiva solo il listener locale.
+
+```bash
+sudo bash dns-admin.sh zone-add esempio.it                    # SOA, NS e record per siti e posta
+sudo bash dns-admin.sh zone-add altro.it --ip 203.0.113.5 --empty   # solo SOA e NS
+sudo bash dns-admin.sh record-add esempio.it blog A 203.0.113.10
+sudo bash dns-admin.sh record-add esempio.it shop CNAME www
+sudo bash dns-admin.sh record-add esempio.it @ MX "20 mx2.altro.it"
+sudo bash dns-admin.sh record-add esempio.it @ TXT "google-site-verification=..."
+sudo bash dns-admin.sh record-list esempio.it                 # con l'id di ogni record
+sudo bash dns-admin.sh record-edit esempio.it 42 203.0.113.11
+sudo bash dns-admin.sh record-del esempio.it 42
+sudo bash dns-admin.sh dnssec-on esempio.it                   # firma la zona e mostra il record DS
+sudo bash dns-admin.sh zone-export esempio.it                 # zona in formato BIND
+sudo bash dns-admin.sh help
+```
+
+- Tipi ammessi: A, AAAA, CNAME, MX, TXT, SRV, CAA e NS (per delegare un sottodominio).
+  I nomi senza punti sono relativi alla zona (`www` = `www.esempio.it`); i TXT lunghi vengono divisi in automatico.
+- Ogni modifica viene controllata (`pdnsutil check-zone`): se rende la zona non valida, per esempio un CNAME
+  su un nome che ha già altri record, viene annullata. Il seriale del SOA aumenta da solo.
+- **Record automatici.** Alla creazione della zona, e con `zone-sync`, vengono aggiunti i record mancanti per:
+  siti e alias (A), posta (MX, SPF, DMARC, DKIM), `MAIL_HOSTNAME`, `FTP_HOSTNAME`, il nome del server e il
+  nameserver dentro la zona (glue). I record già presenti non vengono toccati. Con `DNS_AUTO_RECORDS="yes"`
+  lo fanno anche `add-site.sh` e `mail-admin.sh domain-add`, nelle zone già create qui.
+  Eliminando un sito o un dominio di posta, i record restano: vanno tolti a mano.
+- Presso il registrar imposta come nameserver i nomi di `DNS_NS`. Se sono dentro il dominio stesso
+  (ns1.esempio.it per esempio.it), servono anche i record glue con i loro IP. Con DNSSEC attivo,
+  inserisci anche il record DS mostrato da `dnssec-on`.
+
+## Pannello web
+
+Installato da `02-web-stack.sh` (con `INSTALL_PANEL="yes"`), oppure da solo con `sudo bash panel/install-panel.sh`.
+
+- Indirizzo: `https://PANEL_IP:PANEL_PORT` (default porta 8085). `PANEL_IP` deve essere già configurato
+  su un'interfaccia del server: lo script lo controlla all'inizio e si ferma se non lo trova.
+- Accesso consentito solo da `PANEL_ALLOWED_IPS` (se vuoto: `ADMIN_ALLOWED_IPS`, altrimenti solo reti private),
+  sia in Apache sia nel firewall.
+- Certificato autofirmato valido 10 anni: al primo accesso il browser chiede di accettarlo.
+- Primo utente `PANEL_ADMIN_USER` con password in `/root/.server-setup-secrets`.
+  Altri utenti si creano dalla pagina *Utenti pannello* o da riga di comando:
+  `sudo -u panel php /opt/server-panel/bin/panel-user.php add|passwd|del|list <utente>`.
+
+Funzioni:
+
+| Sezione | Cosa si può fare |
+|---------|------------------|
+| Stato | carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
+| Siti web | elenco con spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
+| Database | database con dimensione e sito collegato, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
+| Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
+| DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
+| FTP | account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
+| Posta | domini con record DNS (DKIM incluso), caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), alias e catch-all |
+| Sistema | aggiornamento del pannello dalla cartella di origine (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
+| Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
+
+Come è fatto:
+
+- PHP semplice senza framework né librerie esterne, in `/opt/server-panel`; utenti e registro in SQLite (`/var/lib/server-panel`).
+- Gira con l'utente `panel` in un proprio servizio PHP-FPM (`server-panel`), separato da quello dei siti.
+- Non ha privilegi propri: ogni modifica passa da `/usr/local/sbin/server-panel-helper`, l'unico comando che
+  l'utente `panel` può eseguire con sudo. L'helper controlla azione e argomenti e chiama gli stessi script
+  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`) dalla copia in `/opt/server-setup`.
+  Se modifichi `config/server.conf`, rilancia `panel/install-panel.sh` per aggiornare quella copia.
+- La sezione FTP compare solo se `04-ftp-server.sh` è stato eseguito (lo script aggiorna anche il pannello),
+  la sezione Posta solo dopo `03-mail-server.sh`, la sezione Docker solo dopo `05-docker.sh`,
+  la sezione DNS solo dopo `06-dns-server.sh`.
+- I pulsanti dei servizi agiscono solo sui servizi dell'elenco. Prima di riavviare Apache, SSH, Postfix e Dovecot
+  la configurazione viene controllata: se contiene errori il servizio non viene toccato. Apache e il pannello
+  vengono riavviati due secondi dopo la risposta, così la pagina non si interrompe.
+- Login con blocco dopo 5 tentativi falliti in 15 minuti, sessione che scade dopo 30 minuti di inattività,
+  protezione CSRF su tutti i moduli.
+
+### Versione
+
+La versione del pannello è nel file `panel/VERSION` ed è mostrata nella barra del menu accanto al nome.
+Convenzione: ogni modifica aumenta la versione di 0.1 (0.4.0 → 0.5.0 → 0.6.0...), salvo indicazioni diverse.
+
+### Aggiungere una funzione
+
+Ogni sezione è una cartella in `panel/modules/` con un file `module.php` che restituisce un array:
+
+```php
+return [
+    'id' => 'backup', 'title' => 'Backup', 'path' => '/backup', 'order' => 40,
+    'enabled' => fn() => true,                 // facoltativo: nasconde il modulo se false
+    'routes' => [
+        'GET /backup'      => function () { page('Backup', '<p>...</p>'); },
+        'POST /backup/run' => function () { run_action('Backup', ['backup-run']); redirect('/backup'); },
+    ],
+];
+```
+
+Il menu si aggiorna da solo. Se il modulo deve eseguire comandi come root, aggiungi la nuova azione
+in `panel/server-panel-helper`, controllandone gli argomenti, e rilancia `panel/install-panel.sh`.
+
+## Non ancora incluso
+
+- Antispam / antivirus (es. Rspamd, ClamAV)
+- Webmail (es. Roundcube)
+- Email di avviso all'utente quando la casella si avvicina alla quota

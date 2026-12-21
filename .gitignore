@@ -1,0 +1,8 @@
+# File temporanei di Word/Office e di sistema
+~$*
+*.tmp
+Thumbs.db
+desktop.ini
+# Configurazione reale del server e segreti: mai nel repository
+source/config/server.conf
+.server-setup-secrets
