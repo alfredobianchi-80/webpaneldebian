@@ -59,6 +59,12 @@ function sites_php_label(array $s): string {
     return ($s['PHP'] ?? 'no') === 'no' ? 'statico' : 'PHP ' . $s['PHP'];
 }
 
+/** Valore del filtro PHP nell'elenco dei siti */
+function sites_php_filter(array $s): string {
+    if (($s['PROXY'] ?? '') !== '') return 'inoltro a una porta';
+    return ($s['PHP'] ?? 'no') === 'no' ? 'statico' : 'PHP ' . $s['PHP'];
+}
+
 /** Tipo di HTTPS salvato: yes = Let's Encrypt, self = autofirmato, no */
 function sites_ssl(array $s): string { return in_array($s['SSL'] ?? 'no', ['yes', 'self'], true) ? $s['SSL'] : 'no'; }
 function sites_ssl_badge(array $s): string {
@@ -149,12 +155,26 @@ return [
             $rows = '';
             [$du, $duTime] = sites_du();
             $dbs = function_exists('db_list') ? db_list() : [];
-            foreach (sites_all() as $s) {
+            $all = sites_all();
+            $fv = [];   // valori per i filtri
+            foreach ($all as $s) {
+                $fv['dominio'][] = $s['DOMAIN'] ?? '';
+                $fv['php'][] = sites_php_filter($s);
+            }
+            foreach ($all as $s) {
                 $d = $du[$s['FQDN']] ?? null;
+                $attrs = filter_row([
+                    'dominio' => $s['DOMAIN'] ?? '',
+                    'sito' => trim($s['FQDN'] . ' ' . ($s['ALIASES'] ?? '')),
+                    'php' => sites_php_filter($s),
+                    'proto' => sites_ssl($s),
+                    'stato' => ($s['ENABLED'] ?? 'yes') === 'yes' ? 'on' : 'off',
+                    'dim' => $d === null ? '' : (string)($d[0] + $d[1]),
+                ]);
                 $space = $d === null ? '<td colspan="3" class="muted">—</td>'
                     : '<td class="num">' . h(sites_bytes($d[0])) . '</td><td class="num">' . h(sites_bytes($d[1])) . '</td><td class="num"><b>' . h(sites_bytes($d[0] + $d[1])) . '</b></td>';
                 $url = (sites_ssl($s) !== 'no' ? 'https://' : 'http://') . $s['FQDN'];
-                $rows .= '<tr><td><a href="/sites/view?fqdn=' . h(urlencode($s['FQDN'])) . '"><b>' . h($s['FQDN']) . '</b></a>'
+                $rows .= '<tr' . $attrs . '><td><a href="/sites/view?fqdn=' . h(urlencode($s['FQDN'])) . '"><b>' . h($s['FQDN']) . '</b></a>'
                     . '<br><small>' . h($s['ALIASES'] ?? '') . '</small></td>'
                     . '<td>' . h(sites_php_label($s)) . '</td>'
                     . '<td>' . sites_ssl_badge($s) . '</td>'
@@ -166,7 +186,14 @@ return [
             }
             if ($rows === '') $rows = '<tr><td colspan="9" class="muted">Nessun sito. Creane uno con il pulsante qui sopra.</td></tr>';
             page('Siti web', '<p><a class="btn primary" href="/sites/new">+ Nuovo sito</a></p>
-<section class="card"><table><tr><th>Sito</th><th>PHP</th><th>Protocollo</th>
+<section class="card">' . ($all ? filter_bar('sites-table', [
+                ['key' => 'dominio', 'label' => 'Dominio', 'type' => 'multi', 'options' => filter_options($fv['dominio'] ?? [])],
+                ['key' => 'sito', 'label' => 'Sito', 'type' => 'text', 'placeholder' => 'es. www, shop'],
+                ['key' => 'php', 'label' => 'PHP', 'type' => 'multi', 'options' => filter_options($fv['php'] ?? [])],
+                ['key' => 'proto', 'label' => 'Protocollo', 'type' => 'multi', 'options' => ['yes' => 'HTTPS Let\'s Encrypt', 'self' => 'HTTPS autofirmato', 'no' => 'solo HTTP']],
+                ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'sospeso']],
+                ['key' => 'dim', 'label' => 'Dimensione totale (MB)', 'type' => 'range', 'unit' => 1048576],
+            ]) : '') . '<table id="sites-table"><tr><th>Sito</th><th>PHP</th><th>Protocollo</th>
 <th class="num" title="httpdocs">Sito</th><th class="num" title="logs">Log</th><th class="num">Totale</th><th class="num" title="database del sito">Database</th><th>Stato</th><th></th></tr>'
                 . $rows . '</table>
 <p class="muted">Spazio su disco: «Sito» è la cartella httpdocs, «Log» la cartella logs, «Totale» la loro somma.
@@ -276,6 +303,10 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
         'GET /sites/view' => function () {
             $s = sites_current();
             $fqdn = $s['FQDN']; $q = 'fqdn=' . urlencode($fqdn);
+            // credenziali del database chieste con «Mostra credenziali»: mostrate una volta sola
+            $creds = $_SESSION['site_creds'][$fqdn] ?? null;
+            unset($_SESSION['site_creds']);
+            if ($creds !== null) header('Cache-Control: no-store');
             $enabled = ($s['ENABLED'] ?? 'yes') === 'yes';
             $mode = sites_ssl($s);
             $ssl = $mode !== 'no';
@@ -328,8 +359,12 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
 <dt>Database</dt><dd>' . (($s['DB'] ?? '') !== ''
     ? implode(' ', array_map(fn($d) => '<a href="/db/view?name=' . h(urlencode($d)) . '">' . h($d) . '</a>', explode(' ', $s['DB'])))
       . (in_array(substr(str_replace(['.', '-'], '_', $fqdn), 0, 64), explode(' ', $s['DB']), true)
-          ? ' <small>(credenziali del database principale in ' . h($s['SITE_DIR'] . '/db-credentials.txt') . ')</small>' : '')
+          ? ' <small>(credenziali del database principale in ' . h($s['SITE_DIR'] . '/db-credentials.txt') . ')</small> '
+            . button_form('/sites/db-credentials', ['fqdn' => $fqdn], 'Mostra credenziali', 'small') : '')
     : 'nessuno') . ' · <a href="/db?site=' . h(urlencode($fqdn)) . '">nuovo database del sito</a></dd>
+' . ($creds !== null ? '<dt id="db-credentials">Credenziali</dt><dd><pre class="log creds">' . h($creds) . '</pre>
+<small class="muted">Contenuto di <code>db-credentials.txt</code>, mostrato solo ora: ricaricando la pagina sparisce. ·
+<a href="/sites/view?' . h($q) . '">Nascondi</a></small></dd>' : '') . '
 <dt>Cartella</dt><dd><code>' . h($s['SITE_DIR'] ?? '') . '/httpdocs</code></dd>
 <dt>Radice</dt><dd><code>' . h(($s['DOCROOT'] ?? '') !== '' ? 'httpdocs/' . $s['DOCROOT'] : 'httpdocs') . '</code></dd>
 <dt>Utente</dt><dd><code>' . h($s['USER'] ?? '') . '</code></dd>
@@ -421,6 +456,17 @@ e indica quelli mancanti. I moduli PHP sono verificati sulla versione PHP del si
             $s = sites_current();
             run_action('Riattivazione di ' . $s['FQDN'], ['site-ctl', $s['DOMAIN'], $s['HOST'], 'enable']);
             redirect('/sites/view?fqdn=' . urlencode($s['FQDN']));
+        },
+        'POST /sites/db-credentials' => function () {
+            $s = sites_current();
+            $r = helper(['site-ctl', $s['DOMAIN'], $s['HOST'], 'db-credentials']);
+            audit('site-ctl ' . $s['FQDN'], 'db-credentials', $r['ok']);
+            if (!$r['ok']) {
+                flash('error', 'Credenziali del database di ' . $s['FQDN'] . ': non disponibili.', trim($r['err'] . "\n" . $r['out']));
+                redirect('/sites/view?fqdn=' . urlencode($s['FQDN']));
+            }
+            $_SESSION['site_creds'] = [$s['FQDN'] => rtrim($r['out'])];
+            redirect('/sites/view?fqdn=' . urlencode($s['FQDN']) . '#db-credentials');
         },
         'POST /sites/cert' => function () {
             $s = sites_current();

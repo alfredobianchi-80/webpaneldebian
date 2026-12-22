@@ -98,7 +98,14 @@ sudo bash site-ctl.sh esempio.it www delete --delete-files --drop-db
 sudo bash site-ctl.sh esempio.it www modules --php "intl gd" --apache "rewrite headers"   # moduli richiesti
 sudo bash site-ctl.sh esempio.it www modules-check    # indica i moduli mancanti e come attivarli
 sudo bash site-ctl.sh esempio.it www cert-export --key  # zip con certificato HTTPS, catena e chiave privata
+sudo bash site-ctl.sh esempio.it www db-credentials     # credenziali del database principale del sito
 ```
+
+**Filtri degli elenchi** (siti, account FTP, caselle di un dominio): sopra la tabella, applicati subito.
+Nei campi di testo si possono scrivere più valori separati da virgola (basta che uno sia contenuto); nei menu si
+possono scegliere più valori. Le dimensioni accettano intervalli: `10..20` (da 10 a 20), `..20` (fino a 20), `10..`
+(da 10 in su), `10` (da 10 in su), con decimali (`2,5`) e suffissi `K`, `M`, `G` (`1G..`). I filtri restano
+nell'indirizzo della pagina, quindi si possono salvare nei preferiti.
 
 **Copia dei certificati.** `cert-export` (o «Scarica certificati» nella scheda del sito) crea uno zip con il
 certificato HTTPS usato dal sito, Let's Encrypt o autofirmato: `<sito>-cert.pem`, `<sito>-fullchain.pem`,
@@ -487,12 +494,12 @@ Funzioni:
 | Sezione | Cosa si può fare |
 |---------|------------------|
 | Stato | carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
-| Siti web | elenco con spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
+| Siti web | elenco con filtri (dominio, sito, PHP, protocollo, stato, dimensione) e spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
 | Database | database con dimensione e sito collegato, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
 | Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
-| FTP | account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
-| Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
+| FTP | elenco con filtri (utente, tipo, sito, accesso, scadenza, SFTP, stato); account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
+| Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
 | Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
 

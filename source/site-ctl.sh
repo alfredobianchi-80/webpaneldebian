@@ -16,6 +16,8 @@
 #   modules-check    verifica i moduli richiesti e indica quelli mancanti
 #                    (con --tsv: tipo, modulo, stato, suggerimento, rimedio:
 #                    pkg:<pacchetto>, phpenmod:<versione>:<modulo>, a2enmod:<modulo> o -)
+#   db-credentials   mostra il file con le credenziali del database principale del sito
+#                    (<cartella del sito>/db-credentials.txt, scritto da add-site.sh --db)
 #   cert-export      copia in uno zip il certificato HTTPS usato dal sito (Let's Encrypt
 #                    o autofirmato): certificato, catena e informazioni
 #                      --key      aggiunge la chiave privata
@@ -236,6 +238,11 @@ case "$ACTION" in
     fi
     rm -f "$META"
     ok "Sito $FQDN eliminato" ;;
+
+  db-credentials)
+    cred="$SITE_DIR/db-credentials.txt"
+    [[ -f "$cred" && ! -L "$cred" ]] || die "Il sito $FQDN non ha il file delle credenziali del database ($cred)"
+    cat "$cred" ;;
 
   cert-export)
     # Il certificato è quello indicato nel vhost HTTPS (Let's Encrypt o autofirmato)

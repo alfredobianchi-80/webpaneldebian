@@ -106,8 +106,17 @@ return [
                 $f = ['domain' => $d, 'email' => $email];
                 $u = $usage[$email] ?? ['used' => 0, 'pct' => 0];
                 $pct = (int)$quota > 0 ? min(100, $u['pct']) : 0;
+                $attrs = filter_row([
+                    'indirizzo' => $email,
+                    'proto' => $eff ?: ['none'],
+                    'usato' => (string)($u['used'] * 1024),
+                    'quota' => (int)$quota > 0 ? (string)((int)$quota * 1048576) : '',
+                    'quotatipo' => (int)$quota > 0 ? 'yes' : 'no',
+                    'pct' => (int)$quota > 0 ? (string)$u['pct'] : '',
+                    'stato' => $active === '1' ? 'on' : 'off',
+                ]);
                 $bar = (int)$quota > 0 ? '<div class="bar' . ($pct >= 90 ? ' full' : '') . '"><i style="width:' . $pct . '%"></i></div><small>' . $pct . '% della quota</small>' : '';
-                $users .= '<tr><td><a href="/mail/user?e=' . h(urlencode($email)) . '"><b>' . h($email) . '</b></a><br><small>'
+                $users .= '<tr' . $attrs . '><td><a href="/mail/user?e=' . h(urlencode($email)) . '"><b>' . h($email) . '</b></a><br><small>'
                     . h(mail_proto_label($eff)) . ' · creata ' . h($created) . '</small></td>'
                     . '<td>' . h(mail_size($u['used'])) . $bar . '</td>'
                     . '<td><form method="post" action="/mail/user-quota" class="inline">' . csrf_field()
@@ -136,8 +145,16 @@ return [
             $qa = helper_rows(['mail', 'domain-quota-alerts', $d])[0] ?? ['80', '95'];
             page($d, '
 <div class="grid2 wide-left">
-<section class="card"><h2>Caselle</h2>
-<table><tr><th>Indirizzo</th><th>Occupato</th><th>Quota</th><th>Stato</th><th></th></tr>' . $users . '</table>
+<section class="card"><h2>Caselle</h2>' . ($users !== '' && str_contains($users, ' data-row') ? filter_bar('mail-users', [
+                ['key' => 'indirizzo', 'label' => 'Indirizzo', 'type' => 'text'],
+                ['key' => 'proto', 'label' => 'Protocolli', 'type' => 'multi', 'options' => MAIL_PROTOCOLS + ['none' => 'nessuno (solo ricezione)']],
+                ['key' => 'usato', 'label' => 'Occupato (MB)', 'type' => 'range', 'unit' => 1048576],
+                ['key' => 'quotatipo', 'label' => 'Quota', 'type' => 'multi', 'options' => ['yes' => 'con quota', 'no' => 'illimitata']],
+                ['key' => 'quota', 'label' => 'Quota (MB)', 'type' => 'range', 'unit' => 1048576],
+                ['key' => 'pct', 'label' => '% della quota', 'type' => 'range', 'unit' => 1, 'placeholder' => 'es. 80..'],
+                ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attiva', 'off' => 'disattivata']],
+            ]) : '') . '
+<table id="mail-users"><tr><th>Indirizzo</th><th>Occupato</th><th>Quota</th><th>Stato</th><th></th></tr>' . $users . '</table>
 <p class="muted">Quota 0 = illimitata. A casella piena i nuovi messaggi vengono rifiutati e il mittente riceve un avviso.
 Apri una casella per i protocolli e il risponditore automatico.</p></section>
 <section class="card"><h2>Nuova casella</h2>

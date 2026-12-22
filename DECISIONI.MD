@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.2**
+Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.3**
 
 ---
 
@@ -76,7 +76,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → **0.9.2**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → **0.9.3**.
 
 ## 6. Decisioni per area
 
@@ -90,6 +90,11 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   creabile insieme al sito. Un sito già esistente viene rifiutato.
 - **Elenco siti**: colonne Sito (httpdocs) | Log | Totale (sito+log) | Database (non compreso nel totale).
   Spazio su disco in cache per 10 minuti, con pulsante «Ricalcola ora».
+- **Credenziali del database** nella scheda del sito: pulsante «Mostra credenziali» (solo se il sito ha
+  `db-credentials.txt`); il contenuto è mostrato **una sola volta** (ricaricando sparisce, pagina non memorizzata
+  dal browser) e ogni richiesta è registrata. `site-ctl.sh db-credentials`.
+- **Filtri dell'elenco siti**: dominio, PHP, protocollo, stato (scelta multipla), sito (testo, più valori con la
+  virgola, cerca anche negli alias), dimensione totale in MB con intervalli `10..20`, `..20`, `10..`.
 - **Copia dei certificati** dalla scheda del sito (`site-ctl.sh cert-export`): zip con certificato, catena completa,
   intermedi (solo Let's Encrypt) e LEGGIMI con scadenza e nomi; **chiave privata solo se richiesta** con la casella
   apposita. Il certificato è quello indicato nel vhost. Ogni download è registrato nel registro del pannello.
@@ -110,6 +115,16 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Disattivazione manuale**: un account disattivato a mano non scade e non viene mai eliminato in automatico.
 - SFTP con chiave pubblica facoltativo (`FTP_SFTP`).
 - Eliminando un sito si eliminano i suoi account FTP.
+
+### Filtri degli elenchi (dalla 0.9.3)
+- Componente unico: `panel/public/assets/filters.js` + `filter_bar()` / `filter_row()` in `app/layout.php`.
+  Filtri sul browser (nessuna nuova richiesta al server), applicati mentre si scrive.
+- Tipi: testo (più valori separati da virgola, OR), scelta multipla (menu con caselle, OR), intervallo
+  (`a..b`, `..b`, `a..`; un numero solo = da quel valore in su; decimali con virgola o punto; suffissi K/M/G/T).
+  Filtri diversi si combinano (AND). Stato nell'indirizzo (`?f_<chiave>=...`), pulsante «Azzera filtri», conteggio
+  «N di M».
+- Usati in: elenco siti, elenco account FTP (utente, tipo, sito, accesso, scadenza, SFTP, stato), caselle del dominio
+  di posta (indirizzo, protocolli, occupato, quota, % della quota, stato).
 
 ### Posta
 - Postfix + Dovecot su MariaDB; Dovecot 2.3 (Debian 12) e 2.4 (Debian 13) con configurazioni separate nello script.
@@ -219,3 +234,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.9.0 | Sistema: aggiornamento da file zip con riepilogo, copia di sicurezza e rilancio degli script cambiati |
 | 0.9.1 | Sistema: aggiornamento del pannello, da file zip e ultima operazione riuniti in «Comandi di sistema»; dettagli dell'ultima operazione comprimibili (aperti se in corso o fallita) |
 | 0.9.2 | Siti web: download dei certificati (zip, chiave privata facoltativa); Posta: avvisi di casella quasi piena e piena con soglie per dominio |
+| 0.9.3 | Filtri negli elenchi di siti, account FTP e caselle; credenziali del database nella scheda del sito; corretto lo spazio occupato delle caselle che spariva con una casella disattivata nel dominio |

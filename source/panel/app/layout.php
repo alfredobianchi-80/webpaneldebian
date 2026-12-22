@@ -108,6 +108,7 @@ document.addEventListener('click', function (e) {
   if (first) first.focus();
 });
 </script>
+<script src="/assets/filters.js"></script>
 </body>
 </html>
 HTML;
@@ -125,3 +126,50 @@ function button_form(string $action, array $fields, string $label, string $class
     foreach ($fields as $k => $v) $html .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">';
     return $html . '<button class="btn ' . h($class) . '">' . h($label) . '</button></form>';
 }
+
+/**
+ * Barra dei filtri di un elenco (vedi assets/filters.js).
+ * $defs: ['key' => 'dominio', 'label' => 'Dominio', 'type' => 'text|multi|range',
+ *         'options' => [valore => etichetta] (multi), 'unit' => byte per unità (range), 'placeholder' => '...']
+ */
+function filter_bar(string $table, array $defs): string {
+    $html = '<div class="filters" data-table="' . h($table) . '">';
+    foreach ($defs as $d) {
+        $k = h($d['key']); $label = h($d['label']);
+        if ($d['type'] === 'multi') {
+            $opts = '';
+            foreach ($d['options'] as $v => $l) $opts .= '<label><input type="checkbox" value="' . h((string)$v) . '"> ' . h((string)$l) . '</label>';
+            $html .= '<details class="fdrop" data-filter="' . $k . '" data-type="multi"><summary>' . $label
+                . '<span class="fbox"><span class="fval">tutti</span></span></summary><div class="fopts">'
+                . ($opts ?: '<span class="muted">nessun valore</span>') . '</div></details>';
+        } elseif ($d['type'] === 'range') {
+            $html .= '<label>' . $label . ' <input class="range" data-filter="' . $k . '" data-type="range" data-unit="' . h((string)($d['unit'] ?? 1)) . '"'
+                . ' placeholder="' . h($d['placeholder'] ?? 'es. 10..20') . '" title="da..a: 10..20, ..20 (fino a 20), 10.. (da 10 in su); suffissi K, M, G"'
+                . ' autocomplete="off" spellcheck="false"></label>';
+        } else {
+            $html .= '<label>' . $label . ' <input data-filter="' . $k . '" data-type="text" placeholder="' . h($d['placeholder'] ?? 'contiene…') . '"'
+                . ' title="più valori separati da virgola" autocomplete="off" spellcheck="false"></label>';
+        }
+    }
+    return $html . '<div class="fend"><span class="fcount"></span><button type="button" class="btn small freset">Azzera filtri</button></div></div>';
+}
+
+/** Attributi di una riga filtrabile: chiave => valore (array = più valori) */
+function filter_row(array $vals): string {
+    $a = ' data-row';
+    foreach ($vals as $k => $v) $a .= ' data-f-' . h($k) . '="' . h(is_array($v) ? implode('|', $v) : (string)$v) . '"';
+    return $a;
+}
+
+/** Opzioni di un filtro a scelta multipla dai valori presenti nelle righe (ordinate) */
+function filter_options(array $values, ?array $labels = null): array {
+    $out = [];
+    foreach ($values as $v) foreach ((array)$v as $x) if ($x !== '') $out[$x] = $labels[$x] ?? $x;
+    if ($labels !== null) {   // ordine delle etichette date, poi gli altri
+        $sorted = array_intersect_key($labels, $out) + $out;
+        return $sorted;
+    }
+    natcasesort($out);
+    return $out;
+}
+

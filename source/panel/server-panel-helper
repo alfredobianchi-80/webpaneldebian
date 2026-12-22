@@ -59,7 +59,7 @@ case "$action" in
     [[ $# -ge 3 ]] || fail "uso: site-ctl <dominio> <host> <azione>"
     chk "$RE_DOMAIN" "$1" dominio; chk "$RE_HOST" "$2" host
     case "$3" in
-      enable|disable|info) [[ $# -eq 3 ]] || fail "argomenti errati" ;;
+      enable|disable|info|db-credentials) [[ $# -eq 3 ]] || fail "argomenti errati" ;;
       delete)
         for o in "${@:4}"; do [[ "$o" =~ ^--(delete-files|drop-db)$ ]] || fail "opzione non ammessa: $o"; done ;;
       modules)        # modules [--php "lista"] [--apache "lista"]
@@ -132,7 +132,8 @@ case "$action" in
     [[ $# -eq 1 ]] || fail "uso: mail-usage <dominio>"; chk "$RE_DOMAIN" "$1" dominio
     for u in $(mariadb -N -B "$MAIL_DB" -e "SELECT u.email FROM virtual_users u JOIN virtual_domains d ON d.id=u.domain_id WHERE d.name='$1'"); do
       doveadm -f tab quota get -u "$u" 2>/dev/null \
-        | awk -F'\t' -v u="$u" '$2=="STORAGE"{l=($4=="-"?"":$4); print u "\t" $3 "\t" l "\t" $5}'
+        | awk -F'\t' -v u="$u" '$2=="STORAGE"{l=($4=="-"?"":$4); print u "\t" $3 "\t" l "\t" $5}' || true
+      # (una casella disattivata non è nota a Dovecot: senza "|| true" sparirebbero i dati di tutto il dominio)
     done
     exit 0 ;;
 

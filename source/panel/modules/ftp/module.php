@@ -87,15 +87,25 @@ return [
         'GET /ftp' => function () {
             $filter = strtolower(get('site'));
             if ($filter !== '' && !preg_match(RE_DOMAIN, $filter)) $filter = '';
-            $rows = '';
+            $rows = ''; $fsites = [];
             foreach (helper_rows($filter !== '' ? ['ftp-user-list', $filter] : ['ftp-user-list']) as $r) {
                 if (count($r) < 11) continue;
                 [$user, $kind, $site, $access, $active, $expired, $expires, $npaths, $key, $da, $created] = $r;
+                if ($kind === 'site') $fsites[] = $site;
+                $attrs = filter_row([
+                    'utente' => $user,
+                    'tipo' => $kind === 'site' ? 'site' : 'free',
+                    'sito' => $kind === 'site' ? $site : '',
+                    'accesso' => $kind === 'site' ? $access : 'free',
+                    'scadenza' => $expires === '-' ? 'no' : 'yes',
+                    'sftp' => $key === 'yes' ? 'yes' : 'no',
+                    'stato' => $expired === '1' ? 'expired' : ($active === '1' ? 'on' : 'off'),
+                ]);
                 $link = '/ftp/account?u=' . urlencode($user);
                 $what = $kind === 'site'
                     ? '<a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a><br><small>' . h(FTP_ACCESS[$access] ?? $access) . '</small>'
                     : h($npaths) . ' percors' . ($npaths === '1' ? 'o' : 'i');
-                $rows .= '<tr><td><a href="' . h($link) . '"><b>' . h($user) . '</b></a><br><small>creato ' . h($created) . '</small></td>'
+                $rows .= '<tr' . $attrs . '><td><a href="' . h($link) . '"><b>' . h($user) . '</b></a><br><small>creato ' . h($created) . '</small></td>'
                     . '<td>' . ($kind === 'site' ? 'Sito' : 'Libero') . '</td><td>' . $what . '</td>'
                     . '<td>' . ($expires === '-' ? '<span class="muted">nessuna</span>'
                         : h($expires) . '<br><small>eliminazione: ' . h(ftp_delete_label($da)) . '</small>') . '</td>'
@@ -121,8 +131,16 @@ return [
             $title = 'FTP' . ($filter ? ' · ' . $filter : '');
             page($title, ($filter ? '<p><a href="/ftp">← tutti gli account</a></p>' : '') . '
 <div class="grid2 wide-left">
-<section class="card"><h2>Account</h2>
-<table><tr><th>Utente</th><th>Tipo</th><th>Accesso a</th><th>Scadenza</th><th>SFTP</th><th>Stato</th><th></th></tr>' . $rows . '</table></section>
+<section class="card"><h2>Account</h2>' . (str_contains($rows, ' data-row') ? filter_bar('ftp-table', [
+                ['key' => 'utente', 'label' => 'Utente', 'type' => 'text'],
+                ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => ['site' => 'Sito', 'free' => 'Libero']],
+                ['key' => 'sito', 'label' => 'Sito', 'type' => 'multi', 'options' => filter_options($fsites)],
+                ['key' => 'accesso', 'label' => 'Accesso', 'type' => 'multi', 'options' => FTP_ACCESS + ['free' => 'percorsi (account libero)']],
+                ['key' => 'scadenza', 'label' => 'Scadenza', 'type' => 'multi', 'options' => ['yes' => 'con scadenza', 'no' => 'senza scadenza']],
+                ['key' => 'sftp', 'label' => 'SFTP', 'type' => 'multi', 'options' => ['yes' => 'con chiave', 'no' => 'senza chiave']],
+                ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'disattivato', 'expired' => 'scaduto']],
+            ]) : '') . '
+<table id="ftp-table"><tr><th>Utente</th><th>Tipo</th><th>Accesso a</th><th>Scadenza</th><th>SFTP</th><th>Stato</th><th></th></tr>' . $rows . '</table></section>
 <div>
 <section class="card"><h2>Nuovo account per un sito</h2>'
                 . ($opts === '' ? '<p class="muted">Nessun sito: crea prima un sito oppure usa un account libero.</p>' : '
