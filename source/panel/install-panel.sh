@@ -23,11 +23,14 @@ PANEL_PORT="${PANEL_PORT:-8085}"
 PANEL_ALLOWED_IPS="${PANEL_ALLOWED_IPS:-${ADMIN_ALLOWED_IPS:-}}"
 [[ -n "$PANEL_ALLOWED_IPS" ]] || PANEL_ALLOWED_IPS="127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
 PANEL_ADMIN_USER="${PANEL_ADMIN_USER:-admin}"
+PANEL_MFA="${PANEL_MFA:-yes}"
 PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
 SETUP_DIR=/opt/server-setup
 PANEL_DIR=/opt/server-panel
 DATA_DIR=/var/lib/server-panel
 HELPER=/usr/local/sbin/server-panel-helper
+MFA_KEY=/etc/server-setup/panel-mfa.key
+cli() { runuser -u panel -- php "$PANEL_DIR/bin/panel-user.php" "$@"; }
 
 # -----------------------------------------------------------------------------
 step "Pannello 1/6 Controlli"
@@ -41,11 +44,33 @@ fi
 [[ -d "/etc/php/$PHP_VER/fpm" ]] || die "PHP $PHP_VER non installato: esegui prima 02-web-stack.sh"
 ok "IP $PANEL_IP presente, porta $PANEL_PORT"
 
+# I codici delle app di autenticazione dipendono dall'ora: con più di un minuto di
+# errore vengono rifiutati tutti
+clock_check() {
+  local s
+  for s in systemd-timesyncd chrony chronyd ntp ntpsec openntpd; do
+    if systemctl is-active --quiet "$s"; then ok "Orologio sincronizzato da $s"; return; fi
+  done
+  if systemd-detect-virt --container --quiet; then
+    warn "Il server è un container: l'ora dipende dalla macchina che lo ospita, controlla che sia sincronizzata"; return
+  fi
+  for s in chrony ntpsec openntpd; do
+    if is_installed "$s"; then warn "$s è installato ma fermo: avvialo, altrimenti i codici MFA possono essere rifiutati"; return; fi
+  done
+  if apt_install systemd-timesyncd && systemctl enable --now systemd-timesyncd >/dev/null 2>&1; then
+    ok "Sincronizzazione dell'orologio attivata (systemd-timesyncd)"
+  else
+    warn "Sincronizzazione dell'orologio non attivata: se l'ora è sbagliata i codici MFA vengono rifiutati"
+  fi
+}
+if is_yes "$PANEL_MFA"; then clock_check; fi
+
 # -----------------------------------------------------------------------------
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
 # bubblewrap e acl servono al file manager (file-admin.sh)
-apt_install sudo openssl zip unzip bubblewrap acl "php$PHP_VER-sqlite3"
+# qrencode crea il codice QR per le app di autenticazione
+apt_install sudo openssl zip unzip bubblewrap acl qrencode "php$PHP_VER-sqlite3"
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"
@@ -84,6 +109,15 @@ find "$PANEL_DIR/public" -type f -exec chmod 644 {} +
 install -d -m 700 -o panel -g panel "$DATA_DIR" "$DATA_DIR/sessions"
 
 install -d -m 755 /etc/server-setup
+# Chiave con cui sono cifrate le chiavi delle app di autenticazione: creata una sola
+# volta. Se cambia o si perde, tutti gli utenti devono riassociare l'app.
+if [[ ! -s "$MFA_KEY" ]]; then
+  if [[ -f "$DATA_DIR/panel.sqlite" && "$(cli mfa-status || true)" == *"app associata"* ]]; then
+    warn "Chiave $MFA_KEY mancante: ne creo una nuova. Gli utenti con un'app vanno azzerati: panel-admin.sh mfa-reset <utente>"
+  fi
+  (umask 077; openssl rand -base64 32 >"$MFA_KEY")
+fi
+chown root:panel "$MFA_KEY"; chmod 640 "$MFA_KEY"
 cat >/etc/server-setup/panel.php <<CONF
 <?php
 // Generato da install-panel.sh - $(date '+%F %T')
@@ -95,6 +129,9 @@ return [
     'mail_hostname'   => '${MAIL_HOSTNAME:-}',
     'docker_apps_dir' => '${DOCKER_APPS_DIR:-/opt/docker-apps}',
     'session_timeout' => 1800,
+    'allowed_ips'     => '$PANEL_ALLOWED_IPS',
+    'mfa'             => $(is_yes "$PANEL_MFA" && echo true || echo false),
+    'mfa_key_file'    => '$MFA_KEY',
 ];
 CONF
 chown root:panel /etc/server-setup/panel.php; chmod 640 /etc/server-setup/panel.php
@@ -247,7 +284,6 @@ fi
 # -----------------------------------------------------------------------------
 step "Pannello 6/6 Amministratore"
 # -----------------------------------------------------------------------------
-cli() { runuser -u panel -- php "$PANEL_DIR/bin/panel-user.php" "$@"; }
 if [[ -z "$(cli list)" ]]; then
   cred="$(cli add "$PANEL_ADMIN_USER")"
   save_secret PANEL_ADMIN_USER "$PANEL_ADMIN_USER"
@@ -266,6 +302,8 @@ cat <<SUM
 
   Utenti del pannello da riga di comando:
     sudo -u panel php $PANEL_DIR/bin/panel-user.php add|passwd|del|list <utente>
+  Autenticazione a due fattori: $(is_yes "$PANEL_MFA" && echo "attiva" || echo "SPENTA (PANEL_MFA)")
+    sudo bash $SETUP_DIR/panel-admin.sh mfa-status | mfa-reset <utente>
 
 SUM
 ok "Pannello pronto"

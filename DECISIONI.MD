@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.2**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.11.0**
 
 ---
 
@@ -33,6 +33,7 @@ Sul server:
 | `/opt/server-panel` | file del pannello |
 | `/var/lib/server-panel` | database SQLite del pannello e sessioni |
 | `/etc/server-setup/sites/<host.dominio>.conf` | dati dei siti (scritti da `add-site.sh`, letti dal pannello) |
+| `/etc/server-setup/panel-mfa.key` | chiave che cifra le chiavi delle app di autenticazione: creata una volta, mai sovrascritta |
 | `/etc/server-setup/panel-source` | cartella da cui aggiornare il pannello |
 | `/root/.server-setup-secrets` | password generate (mai mostrate a video) |
 | `/var/log/server-panel/job.log` | registro delle operazioni lunghe (aggiornamento, pacchetti) |
@@ -54,6 +55,7 @@ Sul server:
 | `docker-admin.sh` | container, app Compose, console comandi |
 | `dns-admin.sh` | zone e record |
 | `file-admin.sh` | file di siti, app Docker e percorsi FTP (file manager), in ambiente isolato |
+| `panel-admin.sh` | stato e azzeramento dell'autenticazione a due fattori degli utenti del pannello |
 | `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
 
 Configurazione in `config/server.conf` (modello in `config/server.conf.example`).
@@ -77,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → **0.10.2**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → **0.11.0**.
 
 ## 6. Decisioni per area
 
@@ -200,6 +202,23 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   installati; installazione di pacchetti limitata a `phpX.Y-...` e `libapache2-mod-...`.
 - Altre sezioni verranno definite in seguito.
 
+### Pannello: autenticazione a due fattori (dalla 0.11.0)
+- Codici TOTP (SHA-1, 6 cifre, 30 secondi: gli unici valori sicuri con Microsoft Authenticator). Solo per il pannello.
+- **Obbligatoria per tutti**: senza app associata, l'associazione parte dopo la password. `PANEL_MFA="no"` la spegne in emergenza.
+- **IP senza codice** per utente (IP o reti, IPv4 e IPv6): si salta **solo il codice**, mai la password. Senza app, da questi
+  IP l'associazione si può rimandare («Più tardi»). La sessione aperta così è legata all'IP. Rifiutate `0.0.0.0/0` e `::/0`,
+  avviso per reti ampie. Gli IP del server non valgono mai (un proxy locale li mostrerebbe per tutti).
+- **Ogni utente gestisce tutti** (oggi sono tutti amministratori), confermando con la propria password e il proprio codice.
+  Con gli utenti limitati (appunti 2.7.1) questi dovranno agire solo su sé stessi.
+- **10 codici di recupero** monouso, mostrati una volta. Vie di rientro: codice di recupero, altro utente, console
+  (`panel-admin.sh mfa-reset`), `PANEL_MFA="no"`.
+- Chiavi cifrate nel database (AES-256-GCM). La chiave di cifratura va considerata nel futuro backup, separata dal database.
+- Ogni codice vale una volta; 5 errori in 15 minuti bloccano l'utente. Il tentativo si registra prima della verifica, così
+  non si supera il limite con richieste simultanee.
+- **Sessioni revocabili**: ogni pagina ricontrolla l'utente nel database. Prima un utente eliminato restava collegato.
+- Il nome nell'app comprende quello del server: Microsoft Authenticator sovrascrive gli account con lo stesso nome.
+- Scartati: notifiche push di Microsoft (serve Entra ID), servizi esterni per il QR, «ricorda questo dispositivo».
+
 ### Interfaccia
 - Barra del menu sempre visibile in alto.
 - Dopo un errore i moduli conservano i dati inseriti; pulsante «Svuota valori» dove serve.
@@ -248,7 +267,6 @@ caricamento dei file è attivo solo dalla 0.9.0.
 
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
-- Avviso all'utente quando la casella di posta si avvicina alla quota
 
 ## 11. Registro delle modifiche recenti
 
@@ -268,3 +286,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.10.0 | File manager: file di siti, log e app Docker con navigazione, ordinamento, filtri, download anche in zip, caricamento a blocchi con estrazione degli zip, spostamento, rinomina, nuova cartella ed eliminazione, in ambiente isolato |
 | 0.10.1 | File: anche i percorsi degli account FTP liberi, con collegamento dalla scheda dell'account. Corrette le barre di riempimento (memoria, disco, quota delle caselle), bloccate dalla Content-Security-Policy: ora sono elementi `<progress>`, rosse dal 90%. Corretto l'errore 500 con due accessi al pannello nello stesso istante |
 | 0.10.2 | Docker: nella scheda dell'app, pulsante «Apri nel file manager» accanto al percorso della cartella |
+| 0.11.0 | Autenticazione a due fattori: app TOTP con codice QR, codici di recupero, IP senza codice, scheda dell'utente, `panel-admin.sh`; le sessioni si chiudono quando l'utente viene eliminato, azzerato o cambia password; controllo dell'orologio del server |

@@ -178,3 +178,9 @@ th[aria-sort=descending] .fm-sort::after { content: " \25BC"; }
 .fm-progress .fm-ko small { color: var(--err); font-weight: 600; }
 .fm-search { display: flex; gap: 8px; margin-bottom: 14px; }
 .fm-search input { margin: 0; max-width: 360px; }
+/* Autenticazione a due fattori */
+.steps { padding-left: 20px; }
+.steps li { margin-bottom: 14px; }
+.steps small { display: block; color: var(--muted); }
+.qr { display: block; margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; image-rendering: pixelated; }
+.secret { font-size: 15px; letter-spacing: .04em; word-break: break-word; }

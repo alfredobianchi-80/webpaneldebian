@@ -11,9 +11,11 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
 start_session();
 $GLOBALS['modules'] = load_modules();
 
-// Tutte le pagine richiedono il login, tranne la pagina di login stessa
+// Tutte le pagine richiedono il login, tranne la pagina di login stessa e, dopo la
+// password, quelle del secondo passaggio (codice o associazione dell'app)
 $path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
-if (!current_user() && $path !== '/login') {
+const PENDING_PATHS = ['/login/code', '/login/setup', '/login/later', '/login/cancel', '/mfa/qr'];
+if (!current_user() && $path !== '/login' && !(in_array($path, PENDING_PATHS, true) && pending_user())) {
     redirect('/login');
 }
 dispatch($GLOBALS['modules']);

@@ -31,6 +31,7 @@ linux-server-setup/
 ├── docker-admin.sh           gestisce container e app Docker Compose
 ├── dns-admin.sh              gestisce zone e record DNS
 ├── file-admin.sh             file di siti, app Docker e percorsi FTP (file manager del pannello)
+├── panel-admin.sh            azzera l'app di autenticazione degli utenti del pannello
 ├── panel/                    pannello web (installato da 02-web-stack.sh)
 ├── config/server.conf.example
 └── lib/
@@ -504,7 +505,7 @@ Funzioni:
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, download (più elementi o cartelle in zip), caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
 | Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
-| Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
+| Utenti pannello | utenti, cambio password, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
 
@@ -559,6 +560,35 @@ account FTP legati a un sito usano le cartelle del sito, già in elenco.
 
 Da terminale: `sudo bash file-admin.sh help`.
 
+### Autenticazione a due fattori
+
+Dopo la password il pannello chiede il codice di 6 cifre di un'app (Google Authenticator, Microsoft Authenticator o
+altre app TOTP). È obbligatoria per tutti gli utenti e riguarda solo il pannello, non SSH, Webmin o phpMyAdmin.
+
+- **Primo accesso**: chi non ha un'app associata la associa subito dopo la password, inquadrando un codice QR. Alla fine
+  riceve 10 codici di recupero, mostrati una volta sola: ognuno vale un accesso senza telefono.
+- **Scheda dell'utente** (*Utenti pannello*, clic sul nome): associa o sostituisci l'app, nuovi codici di recupero, azzera
+  l'associazione, IP senza codice. Ogni operazione chiede la password e il codice di chi la esegue.
+- **IP senza codice**: da quegli indirizzi basta la password. Indica indirizzi fissi e il più possibile singoli. Chi entra
+  da lì senza un'app può rimandare l'associazione con «Più tardi». Gli indirizzi del server stesso non valgono mai.
+- Dopo 5 codici errati in 15 minuti l'utente resta bloccato fino allo scadere dei 15 minuti.
+- Cambio password, azzeramento ed eliminazione chiudono le sessioni aperte di quell'utente.
+- L'ora del server deve essere giusta: `install-panel.sh` controlla la sincronizzazione e, se manca, installa
+  `systemd-timesyncd`.
+
+Telefono perso: usa un codice di recupero, oppure fai azzerare l'associazione da un altro utente o dalla console:
+
+```bash
+sudo bash /opt/server-setup/panel-admin.sh mfa-status                       # stato di tutti gli utenti
+sudo bash /opt/server-setup/panel-admin.sh mfa-reset mario                  # toglie app e codici di recupero
+sudo bash /opt/server-setup/panel-admin.sh mfa-reset mario --clear-ips      # toglie anche gli IP senza codice
+```
+
+In emergenza, `PANEL_MFA="no"` in `config/server.conf` e `sudo bash panel/install-panel.sh` la spengono per tutti.
+
+Le chiavi delle app sono cifrate nel database con `/etc/server-setup/panel-mfa.key`. Se ripristini il database su un altro
+server serve anche quel file, altrimenti ogni utente va azzerato e deve riassociare l'app.
+
 ### Versione
 
 La versione del pannello è nel file `panel/VERSION` ed è mostrata nella barra del menu accanto al nome.
@@ -586,4 +616,3 @@ in `panel/server-panel-helper`, controllandone gli argomenti, e rilancia `panel/
 
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
-- Email di avviso all'utente quando la casella si avvicina alla quota

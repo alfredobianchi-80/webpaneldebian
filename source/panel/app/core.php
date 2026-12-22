@@ -10,6 +10,7 @@ const PANEL_CONFIG = '/etc/server-setup/panel.php';
 
 $GLOBALS['cfg'] = is_file(PANEL_CONFIG) ? require PANEL_CONFIG : [];
 function cfg(string $k, $default = null) { return $GLOBALS['cfg'][$k] ?? $default; }
+require_once __DIR__ . '/mfa.php';
 
 // ---------------------------------------------------------------- utilità --
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
@@ -44,12 +45,41 @@ function db(): PDO {
         id INTEGER PRIMARY KEY, ts TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         username TEXT, ip TEXT, action TEXT, detail TEXT, ok INTEGER)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT, ts INTEGER)');
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 1) db_upgrade($pdo);
     return $pdo;
 }
 
-function audit(string $action, string $detail, bool $ok): void {
+/** 0.11.0: autenticazione a due fattori e sessioni revocabili */
+function db_upgrade(PDO $pdo): void {
+    $pdo->exec('BEGIN IMMEDIATE');
+    // Un'altra richiesta può averlo già fatto mentre questa aspettava
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 1) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN mfa_secret TEXT');
+        $pdo->exec('ALTER TABLE users ADD COLUMN mfa_since TEXT');
+        $pdo->exec('ALTER TABLE users ADD COLUMN mfa_last_step INTEGER NOT NULL DEFAULT 0');
+        $pdo->exec("ALTER TABLE users ADD COLUMN trusted_ips TEXT NOT NULL DEFAULT ''");
+        $pdo->exec("ALTER TABLE users ADD COLUMN session_token TEXT NOT NULL DEFAULT ''");
+        $pdo->exec('CREATE TABLE mfa_recovery (user_id INTEGER NOT NULL, hash TEXT NOT NULL)');
+        $pdo->exec('CREATE TABLE mfa_fail (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, ts INTEGER NOT NULL)');
+        $pdo->exec('PRAGMA user_version=1');
+    }
+    $pdo->exec('COMMIT');
+}
+
+/** Prima riga / primo valore, chiudendo subito la lettura (vedi try_login) */
+function db_row(string $sql, array $args = []): ?array {
+    $st = db()->prepare($sql); $st->execute($args);
+    $row = $st->fetch(); $st->closeCursor();
+    return $row ?: null;
+}
+function db_value(string $sql, array $args = []): mixed {
+    $row = db_row($sql, $args);
+    return $row ? reset($row) : null;
+}
+
+function audit(string $action, string $detail, bool $ok, ?string $who = null): void {
     db()->prepare('INSERT INTO audit (username, ip, action, detail, ok) VALUES (?,?,?,?,?)')
-        ->execute([current_user() ?? '-', client_ip(), $action, $detail, $ok ? 1 : 0]);
+        ->execute([$who ?? current_user() ?? '-', client_ip(), $action, $detail, $ok ? 1 : 0]);
 }
 
 // ---------------------------------------------------------------- sessione --
@@ -65,6 +95,42 @@ function start_session(): void {
         flash('warn', 'Sessione scaduta per inattività.');
     }
     $_SESSION['last'] = time();
+    if (isset($_SESSION['user']) && ($why = session_problem()) !== null) {
+        $_SESSION = ['last' => time()];
+        session_regenerate_id(true);
+        flash('warn', $why);
+    }
+}
+
+/** Riga del database dell'utente collegato */
+function current_row(): ?array {
+    return isset($_SESSION['uid']) ? db_row('SELECT * FROM users WHERE id=?', [$_SESSION['uid']]) : null;
+}
+
+/**
+ * A ogni pagina: l'utente esiste ancora e la sua sessione non è stata chiusa
+ * (eliminazione, cambio password, azzeramento dell'app). Ritorna il motivo se non vale più.
+ */
+function session_problem(): ?string {
+    $u = current_row();
+    if (!$u || $u['username'] !== $_SESSION['user'] || $u['session_token'] === ''
+        || !hash_equals($u['session_token'], (string)($_SESSION['token'] ?? ''))) return 'Sessione chiusa: accedi di nuovo.';
+    if (!mfa_on()) return null;
+    $how = $_SESSION['how'] ?? '';
+    if ($how === 'off') return 'Autenticazione a due fattori attivata: accedi di nuovo.';
+    if ($how === 'ip' && (($_SESSION['ip'] ?? '') !== client_ip() || !mfa_ip_trusted($u, client_ip()))) {
+        return 'Il tuo indirizzo IP è cambiato o non è più tra quelli senza codice: accedi di nuovo.';
+    }
+    return null;
+}
+
+/** Chiude tutte le sessioni dell'utente, tranne quella in uso se è la sua */
+function revoke_sessions(int $uid): void {
+    db()->prepare('UPDATE users SET session_token=? WHERE id=?')->execute([bin2hex(random_bytes(16)), $uid]);
+    keep_own_session($uid);
+}
+function keep_own_session(int $uid): void {
+    if (($_SESSION['uid'] ?? null) === $uid) $_SESSION['token'] = db_value('SELECT session_token FROM users WHERE id=?', [$uid]);
 }
 
 function current_user(): ?string { return $_SESSION['user'] ?? null; }
@@ -91,28 +157,76 @@ function login_blocked(): bool {
     return (int)$st->fetchColumn() >= MAX_FAILS;
 }
 
-function try_login(string $user, string $pass): bool {
+/**
+ * Primo passaggio: utente e password. Ritorna:
+ *   ok      accesso completato
+ *   code    serve il codice dell'app
+ *   enroll  va associata un'app
+ *   fail    dati errati o troppi tentativi
+ */
+function try_login(string $user, string $pass): string {
     db()->prepare('DELETE FROM login_fail WHERE ts<?')->execute([time() - FAIL_WINDOW]);
-    if (login_blocked()) return false;
-    $st = db()->prepare('SELECT * FROM users WHERE username=?');
-    $st->execute([$user]);
-    $row = $st->fetch();
-    // Chiude la lettura: se resta aperta, un altro accesso nello stesso momento
-    // fa fallire le scritture qui sotto ("database is locked")
-    $st->closeCursor();
-    if ($row && password_verify($pass, $row['password'])) {
-        session_regenerate_id(true);
-        $_SESSION['user'] = $row['username'];
-        db()->prepare('UPDATE users SET last_login=CURRENT_TIMESTAMP WHERE id=?')->execute([$row['id']]);
-        if (password_needs_rehash($row['password'], PASSWORD_DEFAULT)) {
-            db()->prepare('UPDATE users SET password=? WHERE id=?')->execute([password_hash($pass, PASSWORD_DEFAULT), $row['id']]);
-        }
-        audit('login', $user, true);
-        return true;
+    if (login_blocked()) return 'fail';
+    // db_row chiude la lettura: se resta aperta, un altro accesso nello stesso
+    // momento fa fallire le scritture qui sotto ("database is locked")
+    $row = db_row('SELECT * FROM users WHERE username=?', [$user]);
+    if (!$row || !password_verify($pass, $row['password'])) {
+        login_fail();
+        audit('login', $user, false);
+        return 'fail';
     }
+    if (password_needs_rehash($row['password'], PASSWORD_DEFAULT)) {
+        db()->prepare('UPDATE users SET password=? WHERE id=?')->execute([password_hash($pass, PASSWORD_DEFAULT), $row['id']]);
+    }
+    if ($row['session_token'] === '') {
+        db()->prepare("UPDATE users SET session_token=? WHERE id=? AND session_token=''")->execute([bin2hex(random_bytes(16)), $row['id']]);
+        $row = db_row('SELECT * FROM users WHERE id=?', [$row['id']]);
+    }
+    if (!mfa_on()) { complete_login($row, 'off'); return 'ok'; }
+    if ($row['mfa_secret'] !== null && mfa_ip_trusted($row, client_ip())) { complete_login($row, 'ip'); return 'ok'; }
+    // Non è ancora entrato: current_user() resta vuoto finché non passa il secondo passaggio
+    session_regenerate_id(true);
+    $_SESSION['pending'] = ['uid' => (int)$row['id'], 'token' => $row['session_token'], 'ts' => time()];
+    unset($_SESSION['enroll']);
+    return $row['mfa_secret'] !== null ? 'code' : 'enroll';
+}
+
+function delete_user(string $username): void {
+    $id = db_value('SELECT id FROM users WHERE username=?', [$username]);
+    if ($id === null) return;
+    // Anche i dati MFA: SQLite può riassegnare lo stesso id a un utente nuovo
+    foreach (['mfa_recovery WHERE user_id', 'mfa_fail WHERE user_id', 'users WHERE id'] as $t) db()->prepare("DELETE FROM $t=?")->execute([$id]);
+}
+
+function login_fail(): void {
     db()->prepare('INSERT INTO login_fail (ip, ts) VALUES (?,?)')->execute([client_ip(), time()]);
-    audit('login', $user, false);
-    return false;
+}
+
+/** Utente che ha superato la password e deve ancora completare l'accesso */
+function pending_user(): ?array {
+    $p = $_SESSION['pending'] ?? null;
+    if (!$p) return null;
+    $u = db_row('SELECT * FROM users WHERE id=?', [$p['uid']]);
+    $max = $u && $u['mfa_secret'] === null ? MFA_ENROLL_TIME : MFA_LOGIN_TIME;
+    if (!$u || !mfa_on() || !hash_equals($u['session_token'], $p['token']) || time() - $p['ts'] > $max) {
+        unset($_SESSION['pending'], $_SESSION['enroll']);
+        return null;
+    }
+    return $u;
+}
+
+/** $how: code (codice o associazione), recovery, ip (senza codice da IP indicato), off (MFA spenta) */
+function complete_login(array $row, string $how): void {
+    session_regenerate_id(true);
+    unset($_SESSION['pending'], $_SESSION['enroll']);
+    $_SESSION['user'] = $row['username'];
+    $_SESSION['uid'] = (int)$row['id'];
+    $_SESSION['token'] = db_value('SELECT session_token FROM users WHERE id=?', [$row['id']]);
+    $_SESSION['how'] = $how;
+    $_SESSION['ip'] = client_ip();
+    db()->prepare('UPDATE users SET last_login=CURRENT_TIMESTAMP WHERE id=?')->execute([$row['id']]);
+    audit('login', $row['username'] . ['code' => '', 'recovery' => ' (codice di recupero)',
+        'ip' => ' (senza codice, IP indicato)', 'off' => ' (MFA spenta)'][$how], true);
 }
 
 // ------------------------------------------------- comandi privilegiati ----

@@ -93,6 +93,9 @@ PANEL_PORT="8085"
 # IP/reti ammessi (vuoto = ADMIN_ALLOWED_IPS o, se vuoto, solo reti private)
 PANEL_ALLOWED_IPS=""
 PANEL_ADMIN_USER="admin"               # primo utente (password generata)
+# Autenticazione a due fattori, obbligatoria per tutti gli utenti del pannello.
+# "no" la spegne per tutti, solo per emergenza (poi: sudo bash panel/install-panel.sh)
+PANEL_MFA="yes"
 
 # File manager del pannello (dopo una modifica: sudo bash panel/install-panel.sh)
 FILES_MAX_UPLOAD_MB="1024"             # dimensione massima di un file caricato
