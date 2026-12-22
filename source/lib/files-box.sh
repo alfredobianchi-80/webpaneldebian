@@ -7,7 +7,7 @@
 # dell'elemento. I controlli sui percorsi qui sotto danno messaggi chiari e
 # sono una seconda barriera: il limite vero è l'ambiente isolato.
 #
-# Argomenti: <comando> <radice> <tipo: site|logs|docker> [argomenti...]
+# Argomenti: <comando> <radice> <tipo: site|logs|docker|ftp> [argomenti...]
 # Limiti e valori comuni arrivano dalle variabili FB_*.
 # =============================================================================
 set -euo pipefail
@@ -17,6 +17,7 @@ fail() { printf 'ERRORE: %s\n' "$*" >&2; exit 3; }
 
 cmd="$1"; ROOT="$2"; KIND="$3"; shift 3
 cd -P -- "$ROOT" || fail "cartella non accessibile"
+[[ "$(pwd -P)" == "$ROOT" ]] || fail "la cartella è stata sostituita da un collegamento"
 CUR="$ROOT"
 PART_RE='^\.caricamento-[0-9a-f]{32}\.(part|d)$'
 
@@ -54,16 +55,14 @@ space_for() {   # space_for <byte>: lascia sempre liberi almeno 100 MB
 }
 
 # Permessi dei file nuovi. Siti: 640/2750 (Apache legge con il gruppo www-data).
-# Docker: proprietario della cartella che li contiene, leggibili dai container.
+# App Docker: 644/755; percorsi FTP: 640/750, come i file caricati via FTP. In
+# entrambi il proprietario è quello della cartella che li contiene.
 # Se la cartella ha ACL (account FTP liberi) chmod restringe la maschera e
 # toglierebbe la scrittura a quegli account: va riportata.
 fix_perms() {   # fix_perms <file o cartella>
-  local fm=640 dm=2750 acl
-  if [[ $KIND == docker ]]; then
-    fm=644; dm=755
-    chown -hR --reference=. -- "$1"
-  fi
-  find "$1" -type d -exec chmod "$dm" {} + -o -type f -exec chmod "$fm" {} +
+  local acl
+  if [[ $KIND != site ]]; then chown -hR --reference=. -- "$1"; fi
+  find "$1" -type d -exec chmod "$FB_DMODE" {} + -o -type f -exec chmod "$FB_FMODE" {} +
   acl="$(getfacl -cds . 2>/dev/null)"   # solo le ACL ereditate dai file nuovi
   if [[ -n "$acl" ]]; then
     find "$1" -type d -exec setfacl -m m::rwx {} + -o -type f -exec setfacl -m m::rw {} +
@@ -95,8 +94,8 @@ merge() {   # merge <origine> <destinazione> <skip|overwrite>
     printf '%s\0' "${batch[@]}" | xargs -0 mv -t "$dst" --
   fi
 }
-keep_mode() {   # il file sostituito mantiene permessi e, nelle app, proprietario
-  [[ $KIND != docker ]] || chown --reference="$1" -- "$2"
+keep_mode() {   # il file sostituito mantiene permessi e, fuori dai siti, proprietario
+  [[ $KIND == site ]] || chown --reference="$1" -- "$2"
   chmod --reference="$1" -- "$2"
 }
 

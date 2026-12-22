@@ -77,9 +77,12 @@ form.inline { display: inline; }
 .tile span { display: block; color: var(--muted); font-size: 13px; }
 .tile b { display: block; font-size: 26px; }
 .tile small { color: var(--muted); }
-.bar { height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 6px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--accent); }
-.bar.full i { background: var(--err); }
+.bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; border: 0; background: #e5e7eb; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.bar::-webkit-progress-bar { background: #e5e7eb; }
+.bar::-webkit-progress-value { background: var(--accent); }
+.bar::-moz-progress-bar { background: var(--accent); }
+.bar.full::-webkit-progress-value { background: var(--err); }
+.bar.full::-moz-progress-bar { background: var(--err); }
 .danger-zone summary { cursor: pointer; color: var(--err); font-weight: 600; margin-top: 8px; }
 .danger-zone form { margin-top: 10px; }
 .inline-details { display: inline-block; position: relative; }

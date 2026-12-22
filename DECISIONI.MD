@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.0**
+Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.1**
 
 ---
 
@@ -53,7 +53,7 @@ Sul server:
 | `ftp-admin.sh` | account FTP |
 | `docker-admin.sh` | container, app Compose, console comandi |
 | `dns-admin.sh` | zone e record |
-| `file-admin.sh` | file dei siti e delle app Docker (file manager), in ambiente isolato |
+| `file-admin.sh` | file di siti, app Docker e percorsi FTP (file manager), in ambiente isolato |
 | `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
 
 Configurazione in `config/server.conf` (modello in `config/server.conf.example`).
@@ -77,7 +77,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → **0.10.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → **0.10.1**.
 
 ## 6. Decisioni per area
 
@@ -178,6 +178,12 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - Nomi dei file passati all'helper via stdin (base64), mai come argomenti. Caricamento a blocchi da 16 MB: il limite PHP di
   64 MB non cambia. Processi del pannello da 5 a 10.
 - `fm_allowed()` nel modulo è l'unico punto da estendere per gli utenti con accessi limitati (appunti 2.7.1).
+- **Percorsi FTP (dalla 0.10.1)**: in elenco i percorsi degli account FTP **liberi**, uno per cartella anche se usati da più
+  account. Se il percorso è la cartella di un sito, dei log o di un'app si apre quell'elemento; dentro `logs` di un sito
+  resta la sola lettura. I percorsi che contengono siti, app o parti riservate (es. `/home/web`) sono mostrati ma **non si
+  aprono**: esporrebbero `db-credentials.txt` e le cartelle di altri siti.
+- Nei percorsi FTP si opera come root con i soli privilegi sui file, perché i file hanno proprietari diversi. File nuovi
+  640/750 come quelli caricati via FTP, con il proprietario della cartella; gli account conservano l'accesso con le ACL.
 - Da valutare in seguito: modifica dei file di testo, permessi, volumi Docker con nome.
 
 ### Pannello: voce Sistema
@@ -215,7 +221,8 @@ caricamento dei file è attivo solo dalla 0.9.0.
 ## 8. Versionamento con git
 
 - Repository git **locale** nella cartella principale del progetto sul PC (`D:\claude-Code-WorkDir\linux-server-setup`),
-  ramo `main`. **Nessun remote e nessun push** verso server esterni: solo commit locali.
+  ramo `main`. Esiste un remote su GitHub gestito dall'utente: Claude fa **solo commit locali, mai
+  push**, e lavora come se il remote non esistesse.
 - Un commit per ogni modifica completata, con messaggio in italiano che riporta la versione del pannello.
 - Nel repository: `source\`, `Documentazione\`, `DECISIONI.MD`, `AppuntiModifiche.MD` (salvato così com'è).
   Esclusi (`.gitignore`): file temporanei di Word (`~$*`), `source/config/server.conf` (configurazione reale)
@@ -259,3 +266,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.9.2 | Siti web: download dei certificati (zip, chiave privata facoltativa); Posta: avvisi di casella quasi piena e piena con soglie per dominio |
 | 0.9.3 | Filtri negli elenchi di siti, account FTP e caselle; credenziali del database nella scheda del sito; corretto lo spazio occupato delle caselle che spariva con una casella disattivata nel dominio |
 | 0.10.0 | File manager: file di siti, log e app Docker con navigazione, ordinamento, filtri, download anche in zip, caricamento a blocchi con estrazione degli zip, spostamento, rinomina, nuova cartella ed eliminazione, in ambiente isolato |
+| 0.10.1 | File: anche i percorsi degli account FTP liberi, con collegamento dalla scheda dell'account. Corrette le barre di riempimento (memoria, disco, quota delle caselle), bloccate dalla Content-Security-Policy: ora sono elementi `<progress>`, rosse dal 90%. Corretto l'errore 500 con due accessi al pannello nello stesso istante |

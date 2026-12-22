@@ -66,7 +66,7 @@ return [
                 if (!$tot) continue;
                 $pct = round(100 * ($tot - $free) / $tot);
                 $tiles .= '<div class="tile"><span>' . h($label) . '</span><b>' . $pct . '%</b><small>'
-                    . round($free / 1073741824, 1) . ' GB liberi</small><div class="bar"><i style="width:' . $pct . '%"></i></div></div>';
+                    . round($free / 1073741824, 1) . ' GB liberi</small>' . usage_bar($pct) . '</div>';
             }
             $sites = count(glob(cfg('sites_meta_dir', '/etc/server-setup/sites') . '/*.conf'));
             $info = server_info();
@@ -74,7 +74,7 @@ return [
             page('Stato del server', '
 <div class="tiles">
 <div class="tile"><span>Carico</span><b>' . h(number_format($load[0], 2)) . '</b><small>' . h(number_format($load[1], 2) . ' / ' . number_format($load[2], 2)) . '</small></div>
-<div class="tile"><span>Memoria</span><b>' . $memUsed . '%</b><div class="bar"><i style="width:' . $memUsed . '%"></i></div></div>
+<div class="tile"><span>Memoria</span><b>' . $memUsed . '%</b>' . usage_bar($memUsed) . '</div>
 <div class="tile"><span>Acceso da</span><b>' . floor($up / 86400) . ' g</b><small>' . gmdate('H:i', $up % 86400) . ' h</small></div>
 <div class="tile"><span>Siti</span><b>' . $sites . '</b><small><a href="/sites">gestisci</a></small></div>
 <div class="tile"><span>Domini di posta</span><b>' . h((string)$mailDomains) . '</b><small><a href="/mail">gestisci</a></small></div>

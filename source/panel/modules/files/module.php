@@ -1,8 +1,8 @@
 <?php
 /**
- * Modulo: file dei siti e delle app Docker (file-admin.sh)
+ * Modulo: file dei siti, delle app Docker e dei percorsi FTP (file-admin.sh)
  *
- * Ogni pagina lavora su un elemento (site:, logs:, docker:) e su percorsi relativi
+ * Ogni pagina lavora su un elemento (site:, logs:, docker:, ftp:) e su percorsi relativi
  * alla sua cartella. I nomi possono contenere qualsiasi byte: nelle pagine
  * viaggiano codificati con rawurlencode, verso l'helper in base64.
  */
@@ -17,14 +17,34 @@ const FM_CHUNK = 16777216;   // blocchi di caricamento: sotto upload_max_filesiz
  */
 function fm_allowed(string $el): bool { return current_user() !== null && $el !== ''; }
 
-/** Elementi disponibili: id => ['id','kind','name','path'] */
+/**
+ * Elementi disponibili: id => ['id','kind','name','path','users','state'].
+ * Per i percorsi FTP: users = account che li usano, state = ok, ro, missing,
+ * covered oppure =<elemento> se è la cartella di un sito o di un'app.
+ */
 function fm_elements(): array {
+    static $out = null;
+    if ($out !== null) return $out;
     $out = [];
     foreach (helper_rows(['files', 'elements']) as $r) {
         [$kind, $name] = explode(':', $r[0], 2) + [1 => ''];
-        if (fm_allowed($r[0])) $out[$r[0]] = ['id' => $r[0], 'kind' => $kind, 'name' => $name, 'path' => $r[1] ?? ''];
+        if (fm_allowed($r[0])) $out[$r[0]] = ['id' => $r[0], 'kind' => $kind, 'name' => $kind === 'ftp' ? ($r[1] ?? '') : $name,
+            'path' => $r[1] ?? '', 'users' => $r[2] ?? '', 'state' => $r[3] ?? 'ok'];
     }
     return $out;
+}
+
+/** Indirizzo della cartella di un percorso FTP; '' se non si può aprire */
+function fm_ftp_url(array $el): string {
+    return match (true) {
+        str_starts_with($el['state'], '=') => fm_url(substr($el['state'], 1)),
+        in_array($el['state'], ['ok', 'ro'], true) => fm_url($el['id']),
+        default => '',
+    };
+}
+function fm_ftp_url_for(string $path): string {
+    foreach (fm_elements() as $el) if ($el['kind'] === 'ftp' && $el['path'] === $path) return fm_ftp_url($el);
+    return '';
 }
 
 /** Argomenti per l'helper: base64 di stringhe chiuse da NUL, su una riga */
@@ -36,16 +56,22 @@ function fm_err(array $r): string {
     $e = trim($r['err'] !== '' ? $r['err'] : ($r['out'] ?? ''));
     return $e === '' ? 'Operazione non riuscita' : ucfirst(preg_replace('/^(ERRORE:|\[ERR \])\s*/', '', $e));
 }
-function fm_audit(string $what, string $el, string $dir, array $names, bool $ok): void {
+function fm_audit(string $what, array $e, string $dir, array $names, bool $ok): void {
     $l = implode(', ', array_slice($names, 0, 10)) . (count($names) > 10 ? ' e altri ' . (count($names) - 10) : '');
-    audit("file $what", mb_scrub("$el /$dir: $l", 'UTF-8'), $ok);
+    audit("file $what", mb_scrub($e['id'] . ($e['kind'] === 'ftp' ? ' ' . $e['name'] : '') . " /$dir: $l", 'UTF-8'), $ok);
 }
 
 /** Elemento dalla richiesta, già controllato */
 function fm_el(): array {
     $el = (string)($_POST['e'] ?? $_GET['e'] ?? '');
-    if (!preg_match('/^(site|logs|docker):([a-z0-9][a-z0-9._-]{0,252})$/', $el, $m) || !fm_allowed($el)) {
+    if (!preg_match('/^(site|logs|docker|ftp):([a-z0-9][a-z0-9._-]{0,252})$/', $el, $m) || !fm_allowed($el)) {
         flash('error', 'Elemento non trovato.'); redirect('/files');
+    }
+    if ($m[1] === 'ftp') {
+        // Il nome è il percorso; per i singoli blocchi di un caricamento non serve
+        $f = post('op') === 'chunk' ? ['path' => '', 'state' => 'ok'] : (fm_elements()[$el] ?? null);
+        if ($f === null || !in_array($f['state'], ['ok', 'ro'], true)) { flash('error', 'Percorso FTP non trovato o non apribile da qui.'); redirect('/files'); }
+        return ['id' => $el, 'kind' => 'ftp', 'name' => $f['path'], 'ro' => $f['state'] === 'ro'];
     }
     return ['id' => $el, 'kind' => $m[1], 'name' => $m[2], 'ro' => $m[1] === 'logs'];
 }
@@ -77,7 +103,7 @@ function fm_group(int $id): string {
     return $c[$id] ??= (posix_getgrgid($id)['name'] ?? (string)$id);
 }
 function fm_title(array $e): string {
-    return match ($e['kind']) { 'logs' => 'Log di ' . $e['name'], 'docker' => 'File dell\'app ' . $e['name'], default => 'File di ' . $e['name'] };
+    return match ($e['kind']) { 'logs' => 'Log di ' . $e['name'], 'docker' => 'File dell\'app ' . $e['name'], 'ftp' => 'File del percorso FTP', default => 'File di ' . $e['name'] };
 }
 /** Collegamenti dalla radice dell'elemento alla cartella corrente */
 function fm_crumbs(array $e, string $dir): string {
@@ -135,13 +161,13 @@ function fm_download(array $e, string $dir, array $names, bool $zip): never {
     $s = $zip ? helper_stream(['files', 'zip', $e['id']], fm_stdin(array_merge([$dir], $names)))
               : helper_stream(['files', 'get', $e['id']], fm_stdin([$dir, $names[0]]));
     if (!$s['ok']) {
-        fm_audit('download', $e['id'], $dir, $names, false);
+        fm_audit('download', $e, $dir, $names, false);
         flash('error', 'Download non riuscito.', fm_err($s));
         redirect(fm_url($e['id'], $dir));
     }
-    fm_audit('download', $e['id'], $dir, $names, true);
+    fm_audit('download', $e, $dir, $names, true);
     if ($zip) {
-        $base = count($names) === 1 ? $names[0] : ($dir === '' ? $e['name'] : basename($dir));
+        $base = count($names) === 1 ? $names[0] : basename($dir === '' ? $e['name'] : $dir);
         fm_send_headers($base . '-' . date('Y-m-d') . '.zip', null);
     } else {
         fm_send_headers($names[0], (int)$s['first']);
@@ -163,18 +189,36 @@ return [
             $rows = '';
             $els = fm_elements();
             foreach ($els as $el) {
-                $site = $el['kind'] === 'site';
-                $rows .= '<tr' . filter_row(['nome' => $el['name'], 'tipo' => $el['kind']]) . '><td><a href="' . h(fm_url($el['id'])) . '"><b>' . h($el['name']) . '</b></a></td>'
-                    . '<td>' . ($site ? 'sito web' : 'app Docker') . '</td><td><code>' . h($el['path']) . '</code></td><td class="actions">'
-                    . '<a class="btn small" href="' . h(fm_url($el['id'])) . '">Apri</a>'
+                $site = $el['kind'] === 'site'; $ftp = $el['kind'] === 'ftp';
+                $url = $ftp ? fm_ftp_url($el) : fm_url($el['id']);
+                $note = $ftp ? match (true) {
+                    $el['state'] === 'missing' => 'cartella mancante',
+                    $el['state'] === 'covered' => 'contiene siti, app o parti riservate: apri i singoli elementi',
+                    $el['state'] === 'ro' => 'dentro i log di un sito: sola lettura',
+                    str_starts_with($el['state'], '=site:') => 'è la cartella del sito ' . substr($el['state'], 6),
+                    str_starts_with($el['state'], '=logs:') => 'sono i log del sito ' . substr($el['state'], 6),
+                    str_starts_with($el['state'], '=docker:') => 'è la cartella dell\'app ' . substr($el['state'], 8),
+                    default => '',
+                } : '';
+                $users = [];
+                foreach ($ftp ? array_filter(explode(', ', $el['users'])) : [] as $u) {
+                    [$n, $m] = explode(' ', $u, 2) + [1 => ''];
+                    $users[] = '<a href="/ftp/account?u=' . h(rawurlencode($n)) . '">' . h($n) . '</a> ' . h($m === '(ro)' ? '(sola lettura)' : '(lettura e modifica)');
+                }
+                $rows .= '<tr' . filter_row(['nome' => trim($el['name'] . ' ' . $el['users']), 'tipo' => $el['kind']]) . '><td>'
+                    . ($url !== '' ? '<a href="' . h($url) . '"><b>' . h($el['name']) . '</b></a>' : '<b>' . h($el['name']) . '</b>')
+                    . ($users ? '<br><small>account: ' . implode(', ', $users) . '</small>' : '') . ($note !== '' ? '<br><small class="muted">' . h($note) . '</small>' : '') . '</td>'
+                    . '<td>' . ($site ? 'sito web' : ($ftp ? 'percorso FTP' : 'app Docker')) . '</td><td>' . ($ftp ? '' : '<code>' . h($el['path']) . '</code>') . '</td><td class="actions">'
+                    . ($url !== '' ? '<a class="btn small" href="' . h($url) . '">Apri</a>' : '')
                     . ($site ? '<a class="btn small" href="' . h(fm_url('logs:' . $el['name'])) . '">Log</a>' : '') . '</td></tr>';
             }
             page('File', '<section class="card">' . ($els ? filter_bar('fm-elements', [
-                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'placeholder' => 'es. www, gitea'],
-                ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => ['site' => 'sito web', 'docker' => 'app Docker']],
+                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'placeholder' => 'es. www, gitea, /srv'],
+                ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => ['site' => 'sito web', 'docker' => 'app Docker', 'ftp' => 'percorso FTP']],
             ]) : '') . '<table id="fm-elements"><tr><th>Elemento</th><th>Tipo</th><th>Cartella</th><th></th></tr>'
-                . ($rows ?: '<tr><td colspan="4" class="muted">Nessun sito e nessuna app Docker.</td></tr>') . '</table>
-<p class="muted">Per ogni elemento si vede solo la sua cartella: il resto del server non è raggiungibile. I log dei siti sono in sola lettura.</p></section>');
+                . ($rows ?: '<tr><td colspan="4" class="muted">Nessun sito, app Docker o percorso FTP.</td></tr>') . '</table>
+<p class="muted">Per ogni elemento si vede solo la sua cartella: il resto del server non è raggiungibile. I log dei siti sono in sola lettura.
+I percorsi FTP sono quelli degli account liberi; gli account legati a un sito usano le cartelle del sito.</p></section>');
         },
 
         // ------------------------------------------------------- cartella ----
@@ -291,7 +335,7 @@ return [
         'POST /files/mkdir' => function () {
             $e = fm_el(); $dir = fm_dir(); $n = (string)($_POST['name'] ?? '');
             $r = fm_run('mkdir', $e['id'], [$dir, $n]);
-            fm_audit('nuova cartella', $e['id'], $dir, [$n], $r['ok']);
+            fm_audit('nuova cartella', $e, $dir, [$n], $r['ok']);
             $r['ok'] ? flash('ok', "Cartella «{$n}» creata.") : flash('error', 'Cartella non creata.', fm_err($r));
             redirect(fm_url($e['id'], $dir));
         },
@@ -299,7 +343,7 @@ return [
             $e = fm_el(); $dir = fm_dir(); $s = fm_sel(); $n = (string)($_POST['name'] ?? '');
             if (count($s) !== 1) { flash('warn', 'Seleziona un solo elemento da rinominare.'); redirect(fm_url($e['id'], $dir)); }
             $r = fm_run('rename', $e['id'], [$dir, $s[0], $n]);
-            fm_audit('rinomina', $e['id'], $dir, [$s[0] . ' in ' . $n], $r['ok']);
+            fm_audit('rinomina', $e, $dir, [$s[0] . ' in ' . $n], $r['ok']);
             $r['ok'] ? flash('ok', mb_scrub("«{$s[0]}» rinominato in «{$n}».", 'UTF-8')) : flash('error', 'Rinomina non riuscita.', fm_err($r));
             redirect(fm_url($e['id'], $dir));
         },
@@ -307,7 +351,7 @@ return [
             $e = fm_el(); $dir = fm_dir(); $s = fm_sel(); $dest = trim(rawurldecode((string)($_POST['dest'] ?? '')), '/');
             if (!$s) { flash('warn', 'Seleziona almeno un elemento.'); redirect(fm_url($e['id'], $dir)); }
             $r = fm_run('mv', $e['id'], array_merge([$dir, $dest], $s));
-            fm_audit('sposta', $e['id'], $dir, array_merge(['in /' . $dest], $s), $r['ok']);
+            fm_audit('sposta', $e, $dir, array_merge(['in /' . $dest], $s), $r['ok']);
             $r['ok'] ? flash('ok', count($s) . (count($s) === 1 ? ' elemento spostato' : ' elementi spostati') . mb_scrub(" in /$dest.", 'UTF-8'))
                      : flash('error', 'Spostamento non riuscito.', fm_err($r));
             redirect(fm_url($e['id'], $dir));
@@ -317,7 +361,7 @@ return [
             if (!$s) { flash('warn', 'Seleziona almeno un elemento.'); redirect($back); }
             if (post('confirm') === '1') {
                 $r = fm_run('rm', $e['id'], array_merge([$dir], $s));
-                fm_audit('elimina', $e['id'], $dir, $s, $r['ok']);
+                fm_audit('elimina', $e, $dir, $s, $r['ok']);
                 $r['ok'] ? flash('ok', count($s) === 1 ? '1 elemento eliminato.' : count($s) . ' elementi eliminati.') : flash('error', 'Eliminazione non completata.', fm_err($r));
                 redirect($back);
             }
@@ -329,7 +373,7 @@ return [
             foreach (array_slice($s, 0, 100) as $n) $list .= '<li><code>' . h($n) . '</code></li>';
             if (count($s) > 100) $list .= '<li>e altri ' . (count($s) - 100) . '</li>';
             page('Conferma eliminazione', '<section class="card narrow"><p>Stai per eliminare <b>' . number_format($nf, 0, ',', '.') . ' file</b>'
-                . ($nd ? ' e <b>' . number_format($nd, 0, ',', '.') . ($nd === 1 ? ' cartella' : ' cartelle') . '</b>' : '') . ', in tutto <b>' . h(sites_bytes($by)) . '</b>, da <code>' . h($e['name'] . '/' . $dir) . '</code>:</p>
+                . ($nd ? ' e <b>' . number_format($nd, 0, ',', '.') . ($nd === 1 ? ' cartella' : ' cartelle') . '</b>' : '') . ', in tutto <b>' . h(sites_bytes($by)) . '</b>, da <code>' . h(rtrim($e['name'] . '/' . $dir, '/')) . '</code>:</p>
 <ul class="files">' . $list . '</ul><p><b>L\'eliminazione è definitiva</b>: non c\'è un cestino.</p>
 <form method="post" action="/files/delete" data-busy>' . csrf_field() . '<input type="hidden" name="confirm" value="1"><input type="hidden" name="e" value="' . h($e['id']) . '"><input type="hidden" name="p" value="' . h(rawurlencode($dir)) . '">
 <input type="hidden" name="sel" value="' . h(json_encode(array_map('rawurlencode', $s))) . '">
@@ -359,7 +403,7 @@ return [
                 $r = fm_run('upload-start', $e['id'], [$dir, $id, $name, $size, $policy, $zip ? 'zip' : 'file']);
             } elseif ($op === 'finish') {
                 $r = $zip ? fm_run('extract', $e['id'], [$dir, $id, $size, $policy]) : fm_run('upload-finish', $e['id'], [$dir, $id, $name, $size, $policy]);
-                fm_audit($zip ? 'carica ed estrai' : 'carica', $e['id'], $dir, [$name], $r['ok']);
+                fm_audit($zip ? 'carica ed estrai' : 'carica', $e, $dir, [$name], $r['ok']);
             } elseif ($op === 'abort') {
                 $r = fm_run('upload-abort', $e['id'], [$dir, $id]);
             } else {

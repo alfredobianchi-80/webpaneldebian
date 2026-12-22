@@ -30,7 +30,7 @@ linux-server-setup/
 ├── ftp-admin.sh              gestisce gli account FTP
 ├── docker-admin.sh           gestisce container e app Docker Compose
 ├── dns-admin.sh              gestisce zone e record DNS
-├── file-admin.sh             file dei siti e delle app Docker (file manager del pannello)
+├── file-admin.sh             file di siti, app Docker e percorsi FTP (file manager del pannello)
 ├── panel/                    pannello web (installato da 02-web-stack.sh)
 ├── config/server.conf.example
 └── lib/
@@ -525,13 +525,19 @@ Come è fatto:
 
 ### File manager
 
-La voce *File* (o il collegamento «File» nella scheda di un sito o di un'app) mostra solo la cartella dell'elemento scelto:
+La voce *File* (o il collegamento «File» nella scheda di un sito, di un'app o di un account FTP) mostra solo la cartella dell'elemento scelto:
 
 | Elemento | Cartella | Operazioni |
 |----------|----------|------------|
 | sito | `httpdocs` | tutte |
 | log del sito | `logs` | consultazione e download |
 | app Docker | `/opt/docker-apps/<app>` | tutte, tranne che su `compose.yaml`, che si modifica dalla pagina dell'app |
+| percorso FTP | cartella assegnata a uno o più account FTP liberi | tutte |
+
+I percorsi FTP compaiono una sola volta anche se usati da più account, con l'elenco degli account. Quando il percorso è la
+cartella di un sito, dei suoi log o di un'app, si apre quell'elemento con le sue regole. Non si aprono i percorsi che
+contengono siti interi, app o parti riservate (es. `/home/web`): lì dentro ci sono anche le credenziali dei database. Gli
+account FTP legati a un sito usano le cartelle del sito, già in elenco.
 
 - **Isolamento.** Ogni operazione gira con `bubblewrap` in un ambiente in cui, oltre ai programmi di sistema in sola
   lettura, esiste solo quella cartella. Un collegamento simbolico verso il resto del server non porta da nessuna parte.
@@ -541,7 +547,8 @@ La voce *File* (o il collegamento «File» nella scheda di un sito o di un'app) 
   Con «Estrai gli zip» il contenuto finisce nella cartella aperta. Sono rifiutati gli zip con percorsi che escono dalla
   cartella, collegamenti, password o dimensioni oltre i limiti; se lo zip è danneggiato non viene estratto nulla.
 - **Permessi.** File nuovi nei siti: 640 (cartelle 2750), gruppo `www-data`. Nelle app: 644 (cartelle 755) con il
-  proprietario della cartella che li contiene. Un file sovrascritto mantiene i permessi che aveva.
+  proprietario della cartella che li contiene. Nei percorsi FTP: 640 (cartelle 750), come i file caricati via FTP; gli
+  account mantengono l'accesso che hanno sul percorso. Un file sovrascritto mantiene i permessi che aveva.
 - **Eliminazione** definitiva, dopo un riepilogo con numero di file e dimensione: non c'è un cestino.
 - Limiti in `config/server.conf` (`FILES_MAX_UPLOAD_MB`, `FILES_MAX_ZIP_MB`, `FILES_MAX_EXTRACT_MB`,
   `FILES_MAX_EXTRACT_FILES`); se mancano valgono 1024, 2048, 2048 e 50000. Dopo una modifica rilancia `panel/install-panel.sh`.

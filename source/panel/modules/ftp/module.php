@@ -188,7 +188,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             $hidden = csrf_field() . '<input type="hidden" name="username" value="' . h($u) . '">';
 
             $state = '<dl><dt>Tipo</dt><dd>' . ($kind === 'site'
-                    ? 'legato al sito <a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a>' : 'account libero') . '</dd>'
+                    ? 'legato al sito <a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a> · <a href="/files/view?e=' . h(rawurlencode('site:' . $site)) . '">File</a>' : 'account libero') . '</dd>'
                 . '<dt>Stato</dt><dd>' . ftp_state($active, $expired) . '</dd>'
                 . '<dt>Scadenza</dt><dd>' . ($expires === '-' ? 'nessuna' : h($expires)) . '</dd>'
                 . '<dt>Eliminazione</dt><dd>' . h(ftp_delete_label($da)) . '</dd>'
@@ -210,11 +210,12 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             } else {
                 $prow = '';
                 foreach ($paths as [, $name, $path, $mode]) {
+                    $files = function_exists('fm_ftp_url_for') ? fm_ftp_url_for($path) : '';
                     $prow .= '<tr><td><code>/' . h($name) . '</code></td><td><code>' . h($path) . '</code></td><td>'
                         . '<form method="post" action="/ftp/path-mode" class="path-mode" data-busy>' . $hidden
                         . '<input type="hidden" name="path" value="' . h($path) . '">'
                         . '<select name="mode">' . ftp_mode_options($mode) . '</select> <button class="btn small">Applica</button></form></td>'
-                        . '<td class="actions">' . button_form('/ftp/path-del', $f + ['path' => $path], 'Rimuovi', 'small danger', "Togliere $path a $u? I file restano.") . '</td></tr>';
+                        . '<td class="actions">' . ($files !== '' ? '<a class="btn small" href="' . h($files) . '">File</a>' : '') . button_form('/ftp/path-del', $f + ['path' => $path], 'Rimuovi', 'small danger', "Togliere $path a $u? I file restano.") . '</td></tr>';
                 }
                 if ($prow === '') $prow = '<tr><td colspan="4" class="muted">Nessun percorso: l\'account non vede nulla.</td></tr>';
                 $perm = '<section class="card"><h2>Percorsi e permessi</h2>

@@ -368,7 +368,7 @@ case "$action" in
     if [[ "$1" == elements ]]; then [[ $# -eq 1 ]] || fail "argomenti errati"; exec bash "$SETUP_DIR/file-admin.sh" elements; fi
     [[ "$1" =~ ^(list|dirs|count|get|zip|mkdir|rename|mv|rm|upload-start|upload-chunk|upload-finish|upload-abort|extract)$ ]] \
       || fail "comando file non ammesso: $1"
-    [[ $# -eq 2 && "$2" =~ ^(site|logs|docker):[a-z0-9][a-z0-9._-]{0,252}$ ]] || fail "elemento non valido"
+    [[ $# -eq 2 && "$2" =~ ^(site|logs|docker|ftp):[a-z0-9][a-z0-9._-]{0,252}$ ]] || fail "elemento non valido"
     IFS= read -r line || fail "argomenti mancanti"
     [[ "$line" =~ ^[A-Za-z0-9+/=]+$ ]] || fail "argomenti non validi"
     mapfile -d '' -t args < <(base64 -d <<<"$line")

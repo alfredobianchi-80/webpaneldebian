@@ -121,6 +121,15 @@ function badge(bool $on, string $yes = 'attivo', string $no = 'sospeso'): string
     return $on ? '<span class="badge ok">' . h($yes) . '</span>' : '<span class="badge off">' . h($no) . '</span>';
 }
 
+/**
+ * Barra di riempimento (0-100); rossa dal 90%. È un <progress> e non un elemento con
+ * style="width": gli stili nella pagina sono bloccati dalla Content-Security-Policy.
+ */
+function usage_bar(int|float $pct): string {
+    $p = (int)max(0, min(100, round($pct)));
+    return '<progress class="bar' . ($p >= 90 ? ' full' : '') . '" max="100" value="' . $p . '">' . $p . '%</progress>';
+}
+
 /** Piccolo form POST con un solo pulsante */
 function button_form(string $action, array $fields, string $label, string $class = '', string $confirm = ''): string {
     $html = '<form method="post" action="' . h($action) . '" class="inline"'

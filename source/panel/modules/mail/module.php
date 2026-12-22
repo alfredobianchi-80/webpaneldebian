@@ -115,7 +115,7 @@ return [
                     'pct' => (int)$quota > 0 ? (string)$u['pct'] : '',
                     'stato' => $active === '1' ? 'on' : 'off',
                 ]);
-                $bar = (int)$quota > 0 ? '<div class="bar' . ($pct >= 90 ? ' full' : '') . '"><i style="width:' . $pct . '%"></i></div><small>' . $pct . '% della quota</small>' : '';
+                $bar = (int)$quota > 0 ? usage_bar($pct) . '<small>' . $pct . '% della quota</small>' : '';
                 $users .= '<tr' . $attrs . '><td><a href="/mail/user?e=' . h(urlencode($email)) . '"><b>' . h($email) . '</b></a><br><small>'
                     . h(mail_proto_label($eff)) . ' · creata ' . h($created) . '</small></td>'
                     . '<td>' . h(mail_size($u['used'])) . $bar . '</td>'

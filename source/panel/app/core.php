@@ -97,6 +97,9 @@ function try_login(string $user, string $pass): bool {
     $st = db()->prepare('SELECT * FROM users WHERE username=?');
     $st->execute([$user]);
     $row = $st->fetch();
+    // Chiude la lettura: se resta aperta, un altro accesso nello stesso momento
+    // fa fallire le scritture qui sotto ("database is locked")
+    $st->closeCursor();
     if ($row && password_verify($pass, $row['password'])) {
         session_regenerate_id(true);
         $_SESSION['user'] = $row['username'];
