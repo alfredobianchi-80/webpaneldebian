@@ -3,7 +3,23 @@
 
 
 # 1. Implementazione dei Servizi
+
+## 1.0 Pagina STATO
+	- Aggiungere le informazioni sull'host
+		- Nome Host
+		- Sistema Operativo
+		- Kernel and CPU
+		- Processor information
+		- Sintesi Docker: n° app totali, n° attive
+		- Sintesi DNS: n° zone
+	- Modifica i seguenti:
+		- Memoria: indicare q.tà libera e totale
+		- Siti: n° totali, n° "di inoltro"
+	- Riorganizza gli elementi per non occupare troppo spazio
 		
+
+
+
 ## 1.1 SITI WEB
 	- Valutare opzione di "clonazione" di un sito
 		- con selezione degli elementi da copiare
@@ -43,10 +59,10 @@
 	- [FATTO] Implementare opzione per permettere l'accesso al singolo database anche dall'esterno (prevedere campo per limitare le network o gli ip da cui permettere l'accesso)
 
 ## 1.4 POSTA ELETTRONICA
-	- Prevedere anche l'attivazione e gestione del protocollo POP3
-	- Possibilità di specificare, per singolo dominio, quali protocolli siano attivi;
-	- Possibilità di specificare a livello di casella di posta quali protocolli tra quelli disponibili per il domonio siano attivi
-	- implementare meccanismo di autorisponditore
+	- [FATTO]Prevedere anche l'attivazione e gestione del protocollo POP3
+	- [FATTO]Possibilità di specificare, per singolo dominio, quali protocolli siano attivi;
+	- [FATTO]Possibilità di specificare a livello di casella di posta quali protocolli tra quelli disponibili per il domonio siano attivi
+	- [FATTO]implementare meccanismo di autorisponditore
 		- Periodo di inizio/Fine
 		- Messaggio di risposta
 		- Opzione per rispondere solo 1 volta per mittente o sempre
