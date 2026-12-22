@@ -525,7 +525,8 @@ Come è fatto:
 
 ### File manager
 
-La voce *File* (o il collegamento «File» nella scheda di un sito, di un'app o di un account FTP) mostra solo la cartella dell'elemento scelto:
+La voce *File* (o il collegamento «File» nella scheda di un sito, di un'app o di un account FTP; nella scheda dell'app
+anche «Apri nel file manager» accanto al percorso della cartella) mostra solo la cartella dell'elemento scelto:
 
 | Elemento | Cartella | Operazioni |
 |----------|----------|------------|

@@ -235,7 +235,8 @@ return [
 ' . dk_rules() . '
 <button class="btn primary">Salva' . ($app['run'] > 0 ? ' e applica' : '') . '</button></form></section>
 <section class="card"><h2>Elimina app</h2>
-<p>Cartella: <code>' . h(cfg('docker_apps_dir', '/opt/docker-apps') . '/' . $name) . '</code></p>
+<p>Cartella: <code>' . h(cfg('docker_apps_dir', '/opt/docker-apps') . '/' . $name) . '</code>
+<a class="btn small" href="/files/view?e=' . h(rawurlencode('docker:' . $name)) . '">Apri nel file manager</a></p>
 <details class="danger-zone"><summary>Elimina ' . h($name) . '</summary>
 <form method="post" action="/docker/app-del" data-confirm="Eliminare l\'app ' . h($name) . '?" data-busy>' . csrf_field() . '
 <input type="hidden" name="name" value="' . h($name) . '">

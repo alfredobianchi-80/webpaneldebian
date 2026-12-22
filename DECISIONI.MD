@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.1**
+Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.2**
 
 ---
 
@@ -77,7 +77,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → **0.10.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → **0.10.2**.
 
 ## 6. Decisioni per area
 
@@ -267,3 +267,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.9.3 | Filtri negli elenchi di siti, account FTP e caselle; credenziali del database nella scheda del sito; corretto lo spazio occupato delle caselle che spariva con una casella disattivata nel dominio |
 | 0.10.0 | File manager: file di siti, log e app Docker con navigazione, ordinamento, filtri, download anche in zip, caricamento a blocchi con estrazione degli zip, spostamento, rinomina, nuova cartella ed eliminazione, in ambiente isolato |
 | 0.10.1 | File: anche i percorsi degli account FTP liberi, con collegamento dalla scheda dell'account. Corrette le barre di riempimento (memoria, disco, quota delle caselle), bloccate dalla Content-Security-Policy: ora sono elementi `<progress>`, rosse dal 90%. Corretto l'errore 500 con due accessi al pannello nello stesso istante |
+| 0.10.2 | Docker: nella scheda dell'app, pulsante «Apri nel file manager» accanto al percorso della cartella |
