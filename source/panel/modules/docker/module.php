@@ -227,7 +227,7 @@ return [
                 . ($app['run'] > 0 ? button_form('/docker/app-do', $f + ['do' => 'restart'], 'Riavvia')
                     . button_form('/docker/app-do', $f + ['do' => 'stop'], 'Ferma', 'warn', "Fermare $name?") : '')
                 . button_form('/docker/app-do', $f + ['do' => 'update'], 'Aggiorna immagini', '', "Scaricare le nuove immagini e ricreare i container di $name?")
-                . '</div></section>
+                . '<a class="btn" href="/files/view?e=' . h(rawurlencode('docker:' . $name)) . '">File</a></div></section>
 <div class="grid2">
 <section class="card"><h2>File compose</h2>
 <form method="post" action="/docker/app-edit" data-busy>' . csrf_field() . '<input type="hidden" name="name" value="' . h($name) . '">

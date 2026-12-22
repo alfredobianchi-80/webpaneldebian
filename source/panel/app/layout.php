@@ -12,7 +12,8 @@ function panel_version(): string {
     return $v;
 }
 
-function page(string $title, string $body, array $breadcrumb = []): void {
+/** $breadcrumb: [etichetta => indirizzo] oppure HTML già pronto */
+function page(string $title, string $body, array|string $breadcrumb = []): void {
     $mods = $GLOBALS['modules'] ?? [];
     $active = $GLOBALS['active_module'] ?? '';
     $user = current_user();
@@ -30,8 +31,8 @@ function page(string $title, string $body, array $breadcrumb = []): void {
         if ($f['detail'] !== '') $flash .= '<details><summary>Dettagli</summary><pre>' . h($f['detail']) . '</pre></details>';
         $flash .= '</div>';
     }
-    $crumbs = '';
-    if ($breadcrumb) {
+    $crumbs = is_string($breadcrumb) ? $breadcrumb : '';
+    if (is_array($breadcrumb) && $breadcrumb) {
         $parts = [];
         foreach ($breadcrumb as $label => $href) $parts[] = $href ? '<a href="' . h($href) . '">' . h($label) . '</a>' : h($label);
         $crumbs = '<nav class="crumbs">' . implode(' / ', $parts) . '</nav>';
@@ -109,6 +110,7 @@ document.addEventListener('click', function (e) {
 });
 </script>
 <script src="/assets/filters.js"></script>
+<script src="/assets/files.js"></script>
 </body>
 </html>
 HTML;

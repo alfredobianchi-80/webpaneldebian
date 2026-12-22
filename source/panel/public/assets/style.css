@@ -140,3 +140,38 @@ h4 { margin: 14px 0 6px; font-size: 14px; }
 .filters .fend { margin-left: auto; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
 .filters input.fbad { border-color: var(--err); background: var(--errbg); }
 .log.creds { margin: 0 0 4px; white-space: pre-wrap; }
+
+/* File manager (assets/files.js) */
+.fm-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.fm-bar form { margin: 0; }
+.fm-bar .fm-count { min-width: 200px; }
+.fm-bar .fm-sep { flex: 1; }
+.fm-bar .btn:disabled { cursor: not-allowed; }
+.fm-panel { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; margin-bottom: 14px; max-width: 640px; }
+.fm-panel h3 { margin: 0 0 8px; font-size: 15px; }
+.fm-check { width: 34px; }
+.fm-check input { margin-top: 3px; }
+.fm-on td { background: #eff6ff; }
+.fm-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; white-space: nowrap; }
+.fm-sort:hover { color: var(--text); }
+th[aria-sort=ascending] .fm-sort::after { content: " \25B2"; }
+th[aria-sort=descending] .fm-sort::after { content: " \25BC"; }
+.fm-name::before { display: inline-block; width: 22px; }
+.fm-dir::before { content: "\1F4C1"; }
+.fm-file::before { content: "\1F4C4"; }
+.nowrap { white-space: nowrap; }
+.fm-tree { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+.fm-tree-path { margin: 0 0 6px; font-weight: 600; word-break: break-all; }
+.fm-tree ul { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
+.fm-tree button { background: none; border: 0; padding: 3px 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.fm-drop { border: 2px dashed #cbd5e1; border-radius: 6px; padding: 12px; background: #fff; }
+.fm-drop.fm-over { border-color: var(--accent); background: #eff6ff; }
+.fm-drop input { border: 0; padding: 4px 0; }
+.fm-progress { list-style: none; margin: 0; padding: 0; }
+.fm-progress li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 4px 0; }
+.fm-progress li span { flex: 1 1 200px; word-break: break-all; }
+.fm-progress small { flex-basis: 100%; color: var(--muted); }
+.fm-progress .fm-ok small { color: var(--ok); }
+.fm-progress .fm-ko small { color: var(--err); font-weight: 600; }
+.fm-search { display: flex; gap: 8px; margin-bottom: 14px; }
+.fm-search input { margin: 0; max-width: 360px; }

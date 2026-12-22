@@ -359,6 +359,21 @@ case "$action" in
     esac
     exec bash "$SETUP_DIR/dns-admin.sh" "$sub" "$@" ;;
 
+  # --------------------------------------------------------------- file ----
+  files)
+    # Sottocomandi di file-admin.sh. Percorsi e nomi possono contenere qualsiasi
+    # carattere: arrivano nella prima riga di stdin, in base64, ognuno chiuso da
+    # NUL. Dopo la prima riga, per upload-chunk, seguono i dati.
+    [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"
+    if [[ "$1" == elements ]]; then [[ $# -eq 1 ]] || fail "argomenti errati"; exec bash "$SETUP_DIR/file-admin.sh" elements; fi
+    [[ "$1" =~ ^(list|dirs|count|get|zip|mkdir|rename|mv|rm|upload-start|upload-chunk|upload-finish|upload-abort|extract)$ ]] \
+      || fail "comando file non ammesso: $1"
+    [[ $# -eq 2 && "$2" =~ ^(site|logs|docker):[a-z0-9][a-z0-9._-]{0,252}$ ]] || fail "elemento non valido"
+    IFS= read -r line || fail "argomenti mancanti"
+    [[ "$line" =~ ^[A-Za-z0-9+/=]+$ ]] || fail "argomenti non validi"
+    mapfile -d '' -t args < <(base64 -d <<<"$line")
+    exec bash "$SETUP_DIR/file-admin.sh" "$1" "$2" "${args[@]}" ;;
+
   # ------------------------------------------------------------- servizi ----
   service)
     # service <start|stop|restart|reload> <servizio>: solo i servizi mostrati nella pagina Stato
@@ -417,6 +432,10 @@ case "$action" in
     echo "dns_ip=${DNS_DEFAULT_IP:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')}"
     echo "dns_secondary=${DNS_SECONDARY_IPS:-}"
     echo "pma_alias=${PHPMYADMIN_ALIAS:-/phpmyadmin}"
+    echo "files_max_upload_mb=${FILES_MAX_UPLOAD_MB:-1024}"
+    echo "files_max_zip_mb=${FILES_MAX_ZIP_MB:-2048}"
+    echo "files_max_extract_mb=${FILES_MAX_EXTRACT_MB:-2048}"
+    echo "files_max_extract_files=${FILES_MAX_EXTRACT_FILES:-50000}"
     echo "db_remote=$([[ -f /etc/mysql/mariadb.conf.d/90-server-setup-remote.cnf ]] && echo yes || echo no)"
     echo "db_remote_tls=$([[ "${DB_REMOTE_REQUIRE_TLS:-yes}" =~ ^(yes|y|si|s|true|1)$ ]] && echo yes || echo no)"
     echo "db_remote_host=${DB_REMOTE_HOSTNAME:-$(hostname -f)}"

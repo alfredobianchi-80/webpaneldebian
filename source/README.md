@@ -30,12 +30,14 @@ linux-server-setup/
 ├── ftp-admin.sh              gestisce gli account FTP
 ├── docker-admin.sh           gestisce container e app Docker Compose
 ├── dns-admin.sh              gestisce zone e record DNS
+├── file-admin.sh             file dei siti e delle app Docker (file manager del pannello)
 ├── panel/                    pannello web (installato da 02-web-stack.sh)
 ├── config/server.conf.example
 └── lib/
     ├── common.sh             funzioni comuni (log, apt, backup, password)
     ├── web.sh                funzioni Apache / PHP / Let's Encrypt
-    └── mail.sh               funzioni DKIM e record DNS della posta
+    ├── mail.sh               funzioni DKIM e record DNS della posta
+    └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
 ```
 
 ## Preparazione
@@ -500,6 +502,7 @@ Funzioni:
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | elenco con filtri (utente, tipo, sito, accesso, scadenza, SFTP, stato); account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
+| File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, download (più elementi o cartelle in zip), caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
 | Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
 | Utenti pannello | utenti, cambio password, registro delle ultime operazioni |
 
@@ -509,7 +512,7 @@ Come è fatto:
 - Gira con l'utente `panel` in un proprio servizio PHP-FPM (`server-panel`), separato da quello dei siti.
 - Non ha privilegi propri: ogni modifica passa da `/usr/local/sbin/server-panel-helper`, l'unico comando che
   l'utente `panel` può eseguire con sudo. L'helper controlla azione e argomenti e chiama gli stessi script
-  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`) dalla copia in `/opt/server-setup`.
+  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`, `file-admin.sh`) dalla copia in `/opt/server-setup`.
   Se modifichi `config/server.conf`, rilancia `panel/install-panel.sh` per aggiornare quella copia.
 - La sezione FTP compare solo se `04-ftp-server.sh` è stato eseguito (lo script aggiorna anche il pannello),
   la sezione Posta solo dopo `03-mail-server.sh`, la sezione Docker solo dopo `05-docker.sh`,
@@ -519,6 +522,34 @@ Come è fatto:
   vengono riavviati due secondi dopo la risposta, così la pagina non si interrompe.
 - Login con blocco dopo 5 tentativi falliti in 15 minuti, sessione che scade dopo 30 minuti di inattività,
   protezione CSRF su tutti i moduli.
+
+### File manager
+
+La voce *File* (o il collegamento «File» nella scheda di un sito o di un'app) mostra solo la cartella dell'elemento scelto:
+
+| Elemento | Cartella | Operazioni |
+|----------|----------|------------|
+| sito | `httpdocs` | tutte |
+| log del sito | `logs` | consultazione e download |
+| app Docker | `/opt/docker-apps/<app>` | tutte, tranne che su `compose.yaml`, che si modifica dalla pagina dell'app |
+
+- **Isolamento.** Ogni operazione gira con `bubblewrap` in un ambiente in cui, oltre ai programmi di sistema in sola
+  lettura, esiste solo quella cartella. Un collegamento simbolico verso il resto del server non porta da nessuna parte.
+  Nei siti si lavora come utente del sito, nei log in sola lettura.
+- **Download.** Un file singolo arriva così com'è; più elementi o una cartella in uno zip creato al momento.
+- **Caricamento.** A blocchi da 16 MB, con avanzamento. Se un file esiste già si sceglie tra saltarlo e sovrascriverlo.
+  Con «Estrai gli zip» il contenuto finisce nella cartella aperta. Sono rifiutati gli zip con percorsi che escono dalla
+  cartella, collegamenti, password o dimensioni oltre i limiti; se lo zip è danneggiato non viene estratto nulla.
+- **Permessi.** File nuovi nei siti: 640 (cartelle 2750), gruppo `www-data`. Nelle app: 644 (cartelle 755) con il
+  proprietario della cartella che li contiene. Un file sovrascritto mantiene i permessi che aveva.
+- **Eliminazione** definitiva, dopo un riepilogo con numero di file e dimensione: non c'è un cestino.
+- Limiti in `config/server.conf` (`FILES_MAX_UPLOAD_MB`, `FILES_MAX_ZIP_MB`, `FILES_MAX_EXTRACT_MB`,
+  `FILES_MAX_EXTRACT_FILES`); se mancano valgono 1024, 2048, 2048 e 50000. Dopo una modifica rilancia `panel/install-panel.sh`.
+- Download e modifiche finiscono nel registro del pannello. I resti dei caricamenti interrotti vengono eliminati ogni
+  giorno (`server-panel-files-cleanup.timer`).
+- Di una cartella si mostrano al massimo 5.000 elementi; oltre compare una ricerca per nome su tutta la cartella.
+
+Da terminale: `sudo bash file-admin.sh help`.
 
 ### Versione
 

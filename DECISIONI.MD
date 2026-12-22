@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 21/12/2026 - pannello versione **0.9.3**
+Ultimo aggiornamento: 22/12/2026 - pannello versione **0.10.0**
 
 ---
 
@@ -53,6 +53,7 @@ Sul server:
 | `ftp-admin.sh` | account FTP |
 | `docker-admin.sh` | container, app Compose, console comandi |
 | `dns-admin.sh` | zone e record |
+| `file-admin.sh` | file dei siti e delle app Docker (file manager), in ambiente isolato |
 | `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
 
 Configurazione in `config/server.conf` (modello in `config/server.conf.example`).
@@ -76,7 +77,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → **0.9.3**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → **0.10.0**.
 
 ## 6. Decisioni per area
 
@@ -157,6 +158,28 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - Console comandi nel pannello, con elenco di comandi ammessi e timeout di 60 secondi.
 - Creazione app: nome e file compose restano nel modulo in caso di errore; pulsante «Svuota valori».
 
+### File manager (dalla 0.10.0)
+- Voce «File» del menu, più i collegamenti nella scheda del sito e dell'app. Si parte sempre da un **elemento**: sito
+  (`httpdocs`, tutte le operazioni), log del sito (`logs`, sola lettura), app Docker (cartella dell'app). `tmp`,
+  `db-credentials.txt` e i **volumi Docker con nome** restano fuori.
+- **Isolamento con `bubblewrap`** (`file-admin.sh` + `lib/files-box.sh`): in ogni operazione esiste solo la cartella
+  dell'elemento. Motivo: controllare il percorso non basta, un sito compromesso può creare un collegamento verso `/etc`
+  tra il controllo e l'uso. Scartati: solo `realpath`; un file manager PHP già pronto (servirebbero diritti ampi a `panel`).
+- Nei siti si opera come utente del sito con gruppo `www-data`; nelle app come root con i soli privilegi sui file.
+- `compose.yaml` si modifica **solo** dalla pagina dell'app, che ne controlla il contenuto; in uno zip viene ignorato.
+- **Eliminazione definitiva** con riepilogo e conferma: niente cestino (occuperebbe disco e andrebbe gestito).
+- Spostamento solo dentro lo stesso elemento e senza mai sovrascrivere; nel caricamento si sceglie salta (predefinito) o
+  sovrascrivi. Aggiunte rinomina e nuova cartella.
+- Zip estratto prima in una cartella provvisoria, poi unito alla destinazione: se è danneggiato non resta nulla a metà.
+- Permessi dopo caricamento ed estrazione riportati a 640/2750 (siti) o 644/755 (app); con ACL ereditate (account FTP
+  liberi) si ripristina la maschera, altrimenti quegli account perderebbero la scrittura.
+- Limiti in `server.conf`: `FILES_MAX_UPLOAD_MB` 1024, `FILES_MAX_ZIP_MB` 2048, `FILES_MAX_EXTRACT_MB` 2048,
+  `FILES_MAX_EXTRACT_FILES` 50000.
+- Nomi dei file passati all'helper via stdin (base64), mai come argomenti. Caricamento a blocchi da 16 MB: il limite PHP di
+  64 MB non cambia. Processi del pannello da 5 a 10.
+- `fm_allowed()` nel modulo è l'unico punto da estendere per gli utenti con accessi limitati (appunti 2.7.1).
+- Da valutare in seguito: modifica dei file di testo, permessi, volumi Docker con nome.
+
 ### Pannello: voce Sistema
 - **Aggiorna pannello**: rilancia `install-panel.sh` dalla cartella di origine registrata. La cartella
   deve appartenere a root e non essere modificabile da altri (altrimenti si rifiuta, per sicurezza).
@@ -235,3 +258,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.9.1 | Sistema: aggiornamento del pannello, da file zip e ultima operazione riuniti in «Comandi di sistema»; dettagli dell'ultima operazione comprimibili (aperti se in corso o fallita) |
 | 0.9.2 | Siti web: download dei certificati (zip, chiave privata facoltativa); Posta: avvisi di casella quasi piena e piena con soglie per dominio |
 | 0.9.3 | Filtri negli elenchi di siti, account FTP e caselle; credenziali del database nella scheda del sito; corretto lo spazio occupato delle caselle che spariva con una casella disattivata nel dominio |
+| 0.10.0 | File manager: file di siti, log e app Docker con navigazione, ordinamento, filtri, download anche in zip, caricamento a blocchi con estrazione degli zip, spostamento, rinomina, nuova cartella ed eliminazione, in ambiente isolato |

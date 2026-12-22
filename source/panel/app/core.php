@@ -136,6 +136,52 @@ function helper(array $args, ?string $stdin = null): array {
     return ['ok' => $code === 0, 'code' => $code, 'out' => $strip($out), 'err' => $strip($err)];
 }
 
+/**
+ * Come helper(), ma per i dati grandi: non tiene nulla in memoria.
+ * $head viene scritto su stdin. Ritorna il processo con la prima riga di output già letta; il resto si invia
+ * al browser con helper_stream_send(). Se 'ok' è false il processo è già chiuso.
+ */
+function helper_stream(array $args, string $head): array {
+    $errf = tmpfile();
+    $cmd = array_merge(['sudo', '-n', cfg('helper', '/usr/local/sbin/server-panel-helper')], array_map('strval', $args));
+    $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => $errf], $pipes);
+    if (!is_resource($p)) return ['ok' => false, 'first' => '', 'err' => 'Impossibile avviare il comando'];
+    @fwrite($pipes[0], $head); fclose($pipes[0]);
+    $first = fgets($pipes[1]);
+    if ($first === false) {
+        fclose($pipes[1]); proc_close($p); rewind($errf);
+        return ['ok' => false, 'first' => '', 'err' => preg_replace('/\e\[[0-9;]*m/', '', (string)stream_get_contents($errf))];
+    }
+    return ['ok' => true, 'first' => rtrim($first, "\n"), 'err' => '', 'proc' => $p, 'out' => $pipes[1], 'errf' => $errf];
+}
+
+/** Invia al browser l'output di helper_stream(); true se il comando è finito bene. */
+function helper_stream_send(array $s): bool {
+    session_write_close();   // altrimenti le altre pagine aspettano la fine del download
+    while (ob_get_level() > 0) ob_end_clean();
+    while (!feof($s['out'])) {
+        $buf = fread($s['out'], 262144);
+        if ($buf === false) break;
+        echo $buf; flush();
+    }
+    fclose($s['out']);
+    return proc_close($s['proc']) === 0;
+}
+
+/** helper() con i dati di stdin presi da un file, dopo la riga $head. */
+function helper_file(array $args, string $head, string $file): array {
+    $cmd = array_merge(['sudo', '-n', cfg('helper', '/usr/local/sbin/server-panel-helper')], array_map('strval', $args));
+    $errf = tmpfile(); $outf = tmpfile();
+    $in = fopen($file, 'rb');
+    $p = $in ? proc_open($cmd, [0 => ['pipe', 'r'], 1 => $outf, 2 => $errf], $pipes) : false;
+    if (!is_resource($p)) return ['ok' => false, 'code' => -1, 'out' => '', 'err' => 'Impossibile avviare il comando'];
+    @fwrite($pipes[0], $head); @stream_copy_to_stream($in, $pipes[0]); fclose($pipes[0]);
+    $code = proc_close($p);
+    rewind($outf); rewind($errf);
+    return ['ok' => $code === 0, 'code' => $code, 'out' => (string)stream_get_contents($outf),
+            'err' => preg_replace('/\e\[[0-9;]*m/', '', (string)stream_get_contents($errf))];
+}
+
 /** Esegue un'azione che modifica il sistema: registra nel log e mostra l'esito. */
 function run_action(string $label, array $args, ?string $stdin = null): bool {
     $r = helper($args, $stdin);

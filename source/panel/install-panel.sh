@@ -44,7 +44,8 @@ ok "IP $PANEL_IP presente, porta $PANEL_PORT"
 # -----------------------------------------------------------------------------
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
-apt_install sudo openssl zip unzip "php$PHP_VER-sqlite3"
+# bubblewrap e acl servono al file manager (file-admin.sh)
+apt_install sudo openssl zip unzip bubblewrap acl "php$PHP_VER-sqlite3"
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"
@@ -127,7 +128,8 @@ listen.owner = www-data
 listen.group = www-data
 listen.mode  = 0660
 pm = ondemand
-pm.max_children = 5
+; Ogni download o caricamento del file manager occupa un processo
+pm.max_children = 10
 pm.process_idle_timeout = 60s
 chdir = /
 php_admin_value[session.save_path] = $DATA_DIR/sessions
@@ -135,7 +137,8 @@ php_admin_value[session.gc_maxlifetime] = 3600
 php_admin_value[error_log] = $DATA_DIR/php_error.log
 php_admin_flag[log_errors] = on
 php_admin_flag[display_errors] = off
-; Caricamenti: solo lo zip degli aggiornamenti (Sistema), al massimo 64 MB
+; Caricamenti: zip degli aggiornamenti (Sistema, al massimo 64 MB) e file manager,
+; che invia i file a blocchi da 16 MB: i suoi limiti sono FILES_MAX_* in server.conf
 php_admin_flag[file_uploads] = on
 php_admin_value[upload_max_filesize] = 64M
 php_admin_value[post_max_size] = 70M
@@ -159,7 +162,31 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 CONF
+# Elimina ogni giorno i resti dei caricamenti interrotti
+cat >/etc/systemd/system/server-panel-files-cleanup.service <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: pulizia dei caricamenti interrotti
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $SETUP_DIR/file-admin.sh cleanup
+CONF
+cat >/etc/systemd/system/server-panel-files-cleanup.timer <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: pulizia giornaliera dei caricamenti interrotti
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+CONF
 systemctl daemon-reload
+systemctl enable --now server-panel-files-cleanup.timer >/dev/null 2>&1
 systemctl enable server-panel >/dev/null 2>&1
 systemctl restart server-panel
 systemctl is-active --quiet server-panel || die "Il servizio server-panel non è partito: journalctl -u server-panel"

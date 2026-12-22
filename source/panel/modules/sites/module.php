@@ -371,6 +371,7 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
 <dt>Creato</dt><dd>' . h($s['CREATED'] ?? '') . ' <small>(aggiornato ' . h($s['UPDATED'] ?? '') . ')</small></dd>
 </dl>
 <p><a href="' . h(($ssl ? 'https://' : 'http://') . $fqdn) . '" target="_blank" rel="noopener">Apri il sito ↗</a>'
+                . ' · <a href="/files/view?e=' . h(rawurlencode('site:' . $fqdn)) . '">File</a> · <a href="/files/view?e=' . h(rawurlencode('logs:' . $fqdn)) . '">File di log</a>'
                 . ((server_info()['ftp'] ?? 'no') === 'yes'
                     ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count(helper_rows(['ftp-user-list', $fqdn])) . ')</a>' : '') . '</p>'
                 . ($ssl ? '<h3>Certificato HTTPS</h3>

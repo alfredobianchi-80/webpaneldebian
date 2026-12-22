@@ -94,6 +94,12 @@ PANEL_PORT="8085"
 PANEL_ALLOWED_IPS=""
 PANEL_ADMIN_USER="admin"               # primo utente (password generata)
 
+# File manager del pannello (dopo una modifica: sudo bash panel/install-panel.sh)
+FILES_MAX_UPLOAD_MB="1024"             # dimensione massima di un file caricato
+FILES_MAX_ZIP_MB="2048"                # massimo per un download in zip (prima della compressione)
+FILES_MAX_EXTRACT_MB="2048"            # massimo per uno zip caricato, una volta aperto
+FILES_MAX_EXTRACT_FILES="50000"        # numero massimo di elementi in uno zip caricato
+
 # ---------- Script 4: FTPS (Pure-FTPd) ----------------------------------------
 FTP_HOSTNAME="ftp.example.com"         # nome del server FTP (usato per il certificato)
 FTP_DB_NAME="ftpserver"
