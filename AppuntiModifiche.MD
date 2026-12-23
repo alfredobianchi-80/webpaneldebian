@@ -1,5 +1,67 @@
 
+
+# Appunti 23/12/2026
+- Versione di riferimento: 0.14.0
+
+- Scheda Utente
+	- cambiare etichetta al campo "il tuo codice" in "il tuo codice MFA per autorizzazione modifica"
+
+- ftp
+	- per gli utenti con accesso limitato
+		 - Permettere prolungamento scadenza solo se mancano meno di 2 giorni alla scadenza
+	- per gli utenti amministratori
+		- nella scheda dell'utente ftp mostrare l'informazione che la scadenza è stata prorogata o meno
 		
+
+
+# Appunti 23/12/2026
+- Versione di riferimento: 0.13.0
+
+- Account utente
+	- Implementare opzione "Cambio password al prossimo accesso";
+	- salvare la data/ora di cambio password (mostrarla come colonna nell'elenco utenti)
+
+- Utenti Pannello
+	- Chiedere solo il codice per le variazioni (non più la password)
+	- Non richiedere nemmeno il codice per le seguenti operazioni eseguite da utenti amministratori:
+		- Per la creazione, modifica o cancellazione di un utente non amministratore
+		- Per la modifica (cambio gruppi, autorizzazioni, ip senza codice, associazione/disassociazione app), creazione o eliminazione di gruppi
+
+	- Implementare possibilità di cambiare la password di un utente su scheda utente
+	- Implementare opzione "Cambio password al prossimo accesso" su scheda utente
+	
+	- La richiesta del codice resta necessaria per:
+		- la promozione ad amministratore di un utente
+		- la rimozione dei diritti di amministratore ad un utente
+		- le modifiche apportate ad un account amministrativo
+	
+- ftp
+	- per un utente con autorizzazione "Creare account FTP temporanei", permettere:
+		- scadenza di default la massima prevista;
+		- Permettere l'estenzione della scadenza per ultetiori 7 giorni una sola volta;
+		- Permettere la poasisbilità di reimpostare la password dell'account
+		- utilizzare l'equivalente di 5 giorni come valore parametro "eliminazione dopo la scadenza, in minuti" 
+		- dare possibilità di eliminare l'account
+		
+		- utilizzare "/temporanei/nomeutente" come valore del parametro "cartella dentro" non modificabile
+		
+	- per utenti amministratori
+		- vedere quale utente ha creato l'account
+		- possibilità di modificare la password utente
+		
+	
+	
+- login
+	- Implementare il cambio password utente al login se l'opzione "Cambio password al prossimo accesso" è attiva sull'utente
+		- dopo il cambio della pasword l'opzione va sull'account va rimosso
+		- Salvare data/ora di modifica della password
+	
+- Pagina "Stato"
+	- QUESITO: la voce per il servizio "posta (POP3)" non è previsto in quanto legato a quello imap?
+	- 
+
+
+	
 
 
 # 1. Implementazione dei Servizi
