@@ -121,6 +121,7 @@ FTP_MAX_PER_IP="8"
 FTP_ACCOUNTS_ROOT="/srv/ftp-accounts"   # una cartella per account con i percorsi permessi (mount bind)
 FTP_DATA_ROOT="/srv/ftp"                # cartelle degli account liberi (creabili dal pannello)
 FTP_FREE_ROOTS="/srv/ftp /home/web"     # gli account liberi possono avere percorsi solo qui dentro
+FTP_TEMP_MAX_DAYS="7"                   # durata massima degli account creati da «FTP temporanei» nel pannello
 FTP_SFTP="no"                           # yes = accesso SFTP con chiave pubblica (porta SSH)
 
 # ---------- Script 5: Docker ---------------------------------------------------

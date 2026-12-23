@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.12.0**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.13.0**
 
 ---
 
@@ -79,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → **0.12.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → **0.13.0**.
 
 ## 6. Decisioni per area
 
@@ -230,6 +230,11 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   contenere password), contenuto dei file, utenti e registro. I log di siti e container restano visibili.
 - Non rendere mai assegnabili `docker.manage`, `docker.compose`, `files.manage`, `system.manage`, `users.manage`: equivalgono al
   controllo completo del server.
+- **FTP temporanei** (`ftp.temp`, dalla 0.13.0): limiti imposti da `ftp-admin.sh free-add --temp`, non solo dal modulo: un solo
+  percorso in una sottocartella di `FTP_DATA_ROOT` (anche seguendo i collegamenti), scadenza entro `FTP_TEMP_MAX_DAYS` (7) giorni,
+  eliminazione dopo 1440 minuti. Creatore in `ftp_users.created_by`; ognuno vede solo i propri e non li modifica. Nessun limite di spazio.
+- **Risponditori** (`mail.autoreply`, dalla 0.13.0): tutte le caselle. Riquadri in comune con la pagina della casella
+  (`mail_autoreply_html()`); chi non vede la posta usa `/autoreply`.
 - Diritti riletti a ogni pagina: la revoca ha effetto subito. Gruppo **Amministratori** fisso; ne deve restare almeno uno; nessuno
   può togliere l'amministrazione a sé stesso.
 - `panel-user.php add` senza opzioni crea un utente **senza diritti**. Emergenza: `panel-admin.sh make-admin <utente>`.
@@ -315,3 +320,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.11.2 | Sicurezza (problemi medi/bassi dell'analisi del 23/12, esclusi phpMyAdmin/SSH/Webmin, da sistemare in seguito). Pannello: risolto lo stallo dell'helper con flussi grandi (stdout/stderr letti e stdin scritto in parallelo); `Content-Security-Policy` senza `'unsafe-inline'`, con nonce sugli script; `session.use_strict_mode`; confronto password a tempo costante anche quando l'utente non esiste; potatura periodica della tabella di audit; nessuna chiamata sudo prima del login; titolo pagina con escape. Nuovo sito: blocco se l'utente di sistema o il database collidono con un altro dominio. Database: nei `GRANT` il `_` del nome è trattato come carattere letterale (prima era un jolly, così l'utente di `a_b` poteva entrare anche in `axb`). Docker: controlli compose più severi (socket Docker/`use_api_socket`, `volumes_from`, `provider`, `network_mode`/`pid` `container:`, build privilegiata o con contesti/entitlement extra, hook di ciclo di vita privilegiati). `PANEL_ALLOWED_IPS` di default solo locale (`127.0.0.1 ::1`, prima aperto alle reti private). Posta: rifiutati gli indirizzi con `..` o punto iniziale/finale; file del risponditore scritto con nome casuale (niente scrittura di root tramite link simbolico); sessioni chiuse alla disattivazione della casella; corretto il refuso `mynetworks` (`127.0.0.0/9`→`/8`). Firewall: le vecchie regole ufw con lo stesso commento vengono rimosse prima di riscriverle, così cambiando porta o lista di IP non resta aperta la precedente |
 | 0.11.3 | Corretto il codice QR dell'app di autenticazione, che non compariva più dalla 0.11.1 (`open_basedir`). Corretti gli script delle pagine bloccati dalla 0.11.2 (nonce mancante): avanzamento e scelta dei pacchetti in Sistema, regole del risponditore in Posta, «Aggiungi il mio IP» e «Copia» negli utenti |
 | 0.12.0 | Utenti con diritti limitati: gruppi e autorizzazioni («Gestire i servizi», «Vedere tutte le pagine»), pagina «Il tuo profilo», controllo unico per ogni pagina e azione; chi esisteva già resta amministratore; blocco del ritorno a versioni precedenti se esistono utenti limitati; `panel-admin.sh users` e `make-admin` |
+| 0.13.0 | Autorizzazioni «Creare account FTP temporanei» (pagina «FTP temporanei», `FTP_TEMP_MAX_DAYS`, `ftp-admin.sh free-add --temp` e `temp-list`) e «Gestire i risponditori» (pagina «Risponditori») |

@@ -363,6 +363,7 @@ sudo bash ftp-admin.sh user-add grafico www.esempio.it httpdocs-logs    # httpdo
 sudo bash ftp-admin.sh user-access grafico httpdocs-ro                  # cambia i permessi
 sudo bash ftp-admin.sh free-add ospite --ro /srv/ftp/listini --rw /srv/ftp/ospite --create \
      --expires "2027-01-31 18:00" --delete-after 1440                   # account libero con scadenza
+sudo bash ftp-admin.sh temp-list mario                                  # account temporanei creati nel pannello da mario
 sudo bash ftp-admin.sh path-mode ospite /srv/ftp/listini rw
 sudo bash ftp-admin.sh user-expire ospite "2027-03-31 18:00"            # proroga o riattiva
 sudo bash ftp-admin.sh user-key ospite < id_ed25519.pub                 # chiave SFTP
@@ -599,12 +600,17 @@ e il proprio codice.
 | Autorizzazione | Che cosa permette |
 |----------------|-------------------|
 | Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
+| Creare account FTP temporanei | pagina *FTP temporanei*: account liberi con una cartella dentro `/srv/ftp` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), eliminazione un giorno dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui e non li può modificare |
+| Gestire i risponditori | pagina *Risponditori*: periodi e testi delle risposte automatiche di tutte le caselle |
 | Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
 
 - Il gruppo **Amministratori** può fare tutto: non si modifica né si elimina, e deve restare almeno un amministratore.
   Con l'aggiornamento alla 0.12.0 gli utenti esistenti ne fanno parte. Il gruppo **Sola lettura** è già pronto.
 - Ogni utente ha il proprio **profilo** (il nome in alto a destra): password, app di autenticazione, codici di recupero e diritti.
   Gli IP senza codice li imposta un amministratore.
+- *FTP temporanei* e *Risponditori* compaiono solo a chi non ha già la sezione completa: gli amministratori usano *FTP* e *Posta*;
+  chi vede tutte le pagine trova il risponditore nella pagina della casella.
+- Un account temporaneo può usare anche una cartella già presente in `/srv/ftp`, compresa quella di un altro account FTP.
 - Le pagine non permesse non compaiono nel menu; se richieste a mano mostrano «Non hai l'autorizzazione» e finiscono nel registro.
 - I diritti valgono solo nel pannello: non dare agli utenti limitati le credenziali di SSH, Webmin o phpMyAdmin.
 - Se nessun amministratore riesce più a entrare: `sudo bash panel-admin.sh make-admin <utente>`. `panel-admin.sh users` elenca i diritti.

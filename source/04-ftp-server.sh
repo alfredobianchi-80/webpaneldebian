@@ -79,7 +79,8 @@ ALTER TABLE ftp_users
   ADD COLUMN IF NOT EXISTS expires      DATETIME NULL COMMENT 'NULL = nessuna scadenza' AFTER active,
   ADD COLUMN IF NOT EXISTS delete_after INT NOT NULL DEFAULT -1 COMMENT 'minuti dopo la scadenza: -1 mai, 0 subito' AFTER expires,
   ADD COLUMN IF NOT EXISTS expired      TINYINT(1) NOT NULL DEFAULT 0 AFTER delete_after,
-  ADD COLUMN IF NOT EXISTS sftp_key     TEXT NULL COMMENT 'chiave pubblica SSH' AFTER expired;
+  ADD COLUMN IF NOT EXISTS sftp_key     TEXT NULL COMMENT 'chiave pubblica SSH' AFTER expired,
+  ADD COLUMN IF NOT EXISTS created_by   VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'utente del pannello, account temporanei' AFTER created;
 CREATE TABLE IF NOT EXISTS ftp_paths (
   id        INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   username  VARCHAR(32)  NOT NULL,

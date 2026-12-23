@@ -80,6 +80,19 @@ function ftp_expiry_fields(string $expires = '', string $deleteAfter = '-1'): st
 <p class="muted">-1 = non eliminare mai, 0 = elimina subito alla scadenza, 1440 = un giorno dopo. I file restano sempre.</p>';
 }
 
+/** Riquadro con i dati per collegarsi ($sftp=false per chi non può impostare la chiave) */
+function ftp_connection_card(bool $sftp = true): string {
+    $info = server_info();
+    $tls = ($info['ftp_tls'] ?? '3') === '3' ? 'login e trasferimenti cifrati' : 'login cifrato';
+    return '<section class="card"><h2>Connessione</h2>
+<dl><dt>FTPS</dt><dd><code>' . h($info['ftp_host'] ?? '') . '</code>, porta 21, FTP esplicito su TLS (' . h($tls) . '), modalità passiva</dd>
+' . (!$sftp ? '' : '<dt>SFTP</dt><dd>' . (($info['ftp_sftp'] ?? 'no') === 'yes'
+                    ? 'porta ' . h($info['ssh_port'] ?? '22') . ', solo con la chiave pubblica dell\'account'
+                    : '<span class="muted">non attivo (FTP_SFTP="yes" e rilancia 04-ftp-server.sh)</span>') . '</dd>') . '</dl>
+<p class="muted">In FileZilla: Crittografia «Richiedi FTP esplicito su TLS».</p>
+</section>';
+}
+
 return [
     'id' => 'ftp', 'title' => 'FTP', 'path' => '/ftp', 'order' => 25,
     'enabled' => fn() => (server_info()['ftp'] ?? 'no') === 'yes',
@@ -134,7 +147,6 @@ return [
                 $pathRows .= '<div class="row"><input name="path[]" placeholder="' . ($i === 0 ? h($dataRoot) . '/cliente' : 'altro percorso (facoltativo)') . '"'
                     . ($i === 0 ? ' required' : '') . '><select name="mode[]">' . ftp_mode_options() . '</select></div>';
             }
-            $tls = ($info['ftp_tls'] ?? '3') === '3' ? 'login e trasferimenti cifrati' : 'login cifrato';
             $title = 'FTP' . ($filter ? ' · ' . $filter : '');
             page($title, ($filter ? '<p><a href="/ftp">← tutti gli account</a></p>' : '') . '
 <div class="grid2 wide-left">
@@ -169,13 +181,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
 <label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <button class="btn primary">Crea account libero</button></form>
 </section>') . '
-<section class="card"><h2>Connessione</h2>
-<dl><dt>FTPS</dt><dd><code>' . h($info['ftp_host'] ?? '') . '</code>, porta 21, FTP esplicito su TLS (' . h($tls) . '), modalità passiva</dd>
-<dt>SFTP</dt><dd>' . (($info['ftp_sftp'] ?? 'no') === 'yes'
-                    ? 'porta ' . h($info['ssh_port'] ?? '22') . ', solo con la chiave pubblica dell\'account'
-                    : '<span class="muted">non attivo (FTP_SFTP="yes" e rilancia 04-ftp-server.sh)</span>') . '</dd></dl>
-<p class="muted">In FileZilla: Crittografia «Richiedi FTP esplicito su TLS».</p>
-</section></div></div>');
+' . ftp_connection_card() . '</div></div>');
         },
 
         'GET /ftp/account' => function () {
@@ -189,6 +195,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             }
             if ($acc === null) { flash('error', "Account $user non trovato."); ftp_back(); }
             [, $u, $kind, $site, $access, $active, $expired, $expires, $da, $created] = $acc;
+            $by = $acc[10] ?? '-';
             $info = server_info();
             $dataRoot = $info['ftp_data_root'] ?? '/srv/ftp';
             $f = ['username' => $u];
@@ -199,7 +206,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
                 . '<dt>Stato</dt><dd>' . ftp_state($active, $expired) . '</dd>'
                 . '<dt>Scadenza</dt><dd>' . ($expires === '-' ? 'nessuna' : h($expires)) . '</dd>'
                 . '<dt>Eliminazione</dt><dd>' . h(ftp_delete_label($da)) . '</dd>'
-                . '<dt>Creato</dt><dd>' . h($created) . '</dd></dl><div class="buttons">'
+                . '<dt>Creato</dt><dd>' . h($created) . ($by !== '-' && $by !== '' ? ' da ' . h($by) . ' (temporaneo)' : '') . '</dd></dl><div class="buttons">'
                 . ($expired === '1' ? '<span class="muted">Per riattivarlo imposta una nuova scadenza.</span> '
                     : ($active === '1' ? button_form('/ftp/toggle', $f + ['on' => '0'], 'Disattiva', 'warn', "Disattivare $u? Non potrà più collegarsi, ma l'account resta e non verrà eliminato in automatico.")
                                        : '<span class="muted">Disattivato a mano: non scade e non viene eliminato in automatico.</span> '

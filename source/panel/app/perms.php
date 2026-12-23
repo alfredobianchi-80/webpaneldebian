@@ -21,6 +21,8 @@ declare(strict_types=1);
  */
 const PERMS = [
     'services.control' => ['Gestire i servizi', 'avviare, fermare, riavviare e ricaricare i servizi dalla pagina Stato'],
+    'ftp.temp'         => ['Creare account FTP temporanei', 'solo account liberi con scadenza vicina, in una sottocartella dello spazio FTP; vede solo i propri'],
+    'mail.autoreply'   => ['Gestire i risponditori', 'periodi e testi delle risposte automatiche di tutte le caselle di posta'],
     '*.view'           => ['Vedere tutte le pagine', 'sola lettura; senza password, file compose, contenuto dei file, certificati, utenti e registro'],
 ];
 const ADMIN_GROUP = 'Amministratori';

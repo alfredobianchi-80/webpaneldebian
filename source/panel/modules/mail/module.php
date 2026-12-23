@@ -34,10 +34,12 @@ function mail_proto_post(string $k = 'proto'): array {
 }
 function mail_user_param(): string {
     $e = strtolower(trim((string)($_POST['email'] ?? $_GET['e'] ?? '')));
-    if (!preg_match(RE_EMAIL, $e)) { flash('error', 'Casella non valida.'); redirect('/mail'); }
+    if (!preg_match(RE_EMAIL, $e)) { flash('error', 'Casella non valida.'); redirect(can('mail.view') ? '/mail' : '/autoreply'); }
     return $e;
 }
-function mail_user_back(string $e, string $anchor = ''): never { redirect('/mail/user?e=' . urlencode($e) . $anchor); }
+/** Pagina della casella: quella completa, o solo il risponditore per chi non vede la posta */
+function mail_user_url(string $e): string { return (can('mail.view') ? '/mail/user' : '/autoreply/user') . '?e=' . urlencode($e); }
+function mail_user_back(string $e, string $anchor = ''): never { redirect(mail_user_url($e) . $anchor); }
 /** Dati della casella dal suo dominio: [email, quota, attivo, creato, esclusi] o null */
 function mail_user_row(string $e): ?array {
     foreach (helper_rows(['mail-user-list', substr($e, strpos($e, '@') + 1)]) as $r) if ($r[0] === $e) return $r;
@@ -57,6 +59,96 @@ function mail_size(int $kb): string {
     return $kb >= 1048576 ? round($kb / 1048576, 1) . ' GB' : ($kb >= 1024 ? round($kb / 1024, 1) . ' MB' : $kb . ' KB');
 }
 
+/** Riquadri del risponditore: stato, periodi e modulo (o sola lettura). Usati dalla pagina della casella e da «Risponditori» */
+function mail_autoreply_html(string $e): string {
+    $canAr = can_do('/mail/autoreply-save');
+    $periods = helper_rows(['mail', 'autoreply-list', $e]);
+    $rows = ''; $now = null; $next = null;
+    foreach ($periods as $p) {
+        if (count($p) < 6) continue;
+        [$id, $st, $en, $mode, $state, $n] = $p;
+        if ($state === 'attivo') $now = $p;
+        if ($state === 'programmato' && $next === null) $next = $p;
+        $badge = ['attivo' => '<span class="badge ok">attivo ora</span>', 'programmato' => '<span class="badge run">programmato</span>',
+            'concluso' => '<span class="badge off">concluso</span>'][$state] ?? h($state);
+        $rows .= '<tr><td>' . h(mail_dt_label($st)) . '</td><td>' . h(mail_dt_label($en)) . '</td><td>' . h(MAIL_MODES[$mode] ?? $mode) . '</td>'
+            . '<td class="num">' . h($n) . '</td><td>' . $badge . '</td><td class="actions">'
+            . '<a class="btn small" href="' . h(mail_user_url($e)) . '&p=' . h($id) . '#autoreply-form">' . ($canAr ? 'Modifica' : 'Dettagli') . '</a> '
+            . button_form('/mail/autoreply-del', ['email' => $e, 'id' => $id], 'Elimina', 'small danger', 'Eliminare il periodo dal ' . mail_dt_label($st) . '?')
+            . '</td></tr>';
+    }
+    $status = $now ? '<div class="flash ok"><strong>Risponditore attivo</strong> fino al ' . h(mail_dt_label($now[2])) . '.</div>'
+        : ($next ? '<div class="flash warn"><strong>Risponditore non attivo.</strong> Il prossimo periodo inizia il ' . h(mail_dt_label($next[1])) . '.</div>'
+                 : '<p class="muted">Nessun periodo programmato: il risponditore non è attivo.</p>');
+    // ----- modulo del periodo (nuovo, modifica o bozza dopo un errore)
+    $pid = preg_match('/^[0-9]{1,10}$/', get('p')) ? get('p') : '';
+    $f = ['id' => '', 'start' => '', 'end' => '', 'mode' => 'first', 'rules' => [['sender' => '*', 'subject' => '', 'body' => '']]];
+    if (isset($_SESSION['autoreply_draft']) && $_SESSION['autoreply_draft']['email'] === $e) {
+        $f = $_SESSION['autoreply_draft']; $pid = $f['id'];
+    } elseif ($pid !== '') {
+        $r = helper(['mail', 'autoreply-show', $e, $pid]);
+        if ($r['ok']) {
+            $f = ['id' => $pid, 'start' => '', 'end' => '', 'mode' => 'first', 'rules' => []];
+            foreach (preg_split('/\R/', trim($r['out'])) as $l) {
+                $c = explode("\t", $l);
+                if ($c[0] === 'period' && count($c) >= 5) { $f['start'] = str_replace(' ', 'T', $c[2]); $f['end'] = str_replace(' ', 'T', $c[3]); $f['mode'] = $c[4]; }
+                if ($c[0] === 'rule' && count($c) >= 4) {
+                    $f['rules'][] = ['sender' => $c[1], 'subject' => $c[2] === '-' ? '' : (string)base64_decode($c[2]), 'body' => (string)base64_decode($c[3])];
+                }
+            }
+        } else { flash('error', 'Periodo non trovato.'); $pid = ''; }
+    }
+    unset($_SESSION['autoreply_draft']);
+    $ruleRow = fn(array $r) => '<tr class="rule"><td><input name="rule_sender[]" value="' . h($r['sender']) . '" placeholder="*" required data-label="Mittente"></td>'
+        . '<td><input name="rule_subject[]" value="' . h($r['subject']) . '" placeholder="Re: oggetto originale" maxlength="200"></td>'
+        . '<td><textarea name="rule_body[]" rows="4" required data-label="Testo della risposta">' . h($r['body']) . '</textarea></td>'
+        . '<td><button type="button" class="btn small" data-rule-del title="Togli la regola">✕</button></td></tr>';
+    $rulesHtml = implode('', array_map($ruleRow, $f['rules'] ?: [['sender' => '*', 'subject' => '', 'body' => '']]));
+    $modeOpts = '';
+    foreach (MAIL_MODES as $k => $l) $modeOpts .= '<option value="' . $k . '"' . ($f['mode'] === $k ? ' selected' : '') . '>' . h(ucfirst($l)) . '</option>';
+    $form = '<form method="post" action="/mail/autoreply-save" id="autoreply-form" class="card" data-busy data-validate novalidate>' . csrf_field()
+        . '<input type="hidden" name="email" value="' . h($e) . '"><input type="hidden" name="id" value="' . h($pid) . '">
+<h2>' . ($pid !== '' ? 'Modifica periodo' : 'Nuovo periodo') . '</h2>
+<div class="row"><label>Inizio <input type="datetime-local" name="start" value="' . h($f['start']) . '" required></label>
+<label>Fine <input type="datetime-local" name="end" value="' . h($f['end']) . '" required></label>
+<label>Rispondi <select name="mode">' . $modeOpts . '</select></label></div>
+<p class="muted">Ora del server. Il risponditore si attiva da solo all\'inizio e si spegne alla fine; a ogni nuovo periodo
+l\'elenco dei mittenti a cui ha già risposto riparte da zero. I periodi di una casella non possono sovrapporsi.</p>
+<h3>Risposte per mittente</h3>
+<table class="rules"><tr><th>Mittente</th><th>Oggetto</th><th>Testo della risposta</th><th></th></tr>' . $rulesHtml . '</table>
+<template id="rule-tpl">' . $ruleRow(['sender' => '', 'subject' => '', 'body' => '']) . '</template>
+<p><button type="button" class="btn small" data-rule-add>+ Aggiungi regola</button></p>
+<p class="muted">Mittente: <code>io@miaposta.it</code> (indirizzo esatto) · <code>@miaposta.it</code> (dominio, compresi i sottodomini)
+· <code>*.it</code> (dominio di primo livello) · <code>*</code> (tutti gli altri). Se più regole valgono per lo stesso mittente si usa
+la più precisa, in quest\'ordine. Oggetto vuoto = «Re: » e l\'oggetto del messaggio ricevuto.
+Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna.</p>
+<div class="buttons"><button class="btn primary">Salva periodo</button>'
+        . ($pid !== '' ? ' <a class="btn" href="' . h(mail_user_url($e)) . '#autoreply">Annulla modifica</a>' : '') . '</div></form>
+<script nonce="' . csp_nonce() . '">
+(function () {
+  var f = document.getElementById("autoreply-form"), tb = f.querySelector("table.rules tbody") || f.querySelector("table.rules");
+  f.addEventListener("click", function (ev) {
+    if (ev.target.closest("[data-rule-add]")) {
+      if (f.querySelectorAll("tr.rule").length >= 30) return;
+      tb.insertAdjacentHTML("beforeend", document.getElementById("rule-tpl").innerHTML);
+      var rows = f.querySelectorAll("tr.rule"); rows[rows.length - 1].querySelector("input").focus();
+    }
+    var del = ev.target.closest("[data-rule-del]");
+    if (del && f.querySelectorAll("tr.rule").length > 1) del.closest("tr").remove();
+  });
+})();
+</script>';
+    if (!$canAr) {   // sola lettura: solo le risposte del periodo scelto
+        $rulesHtml = implode('', array_map(fn($r) => '<tr><td><code>' . h($r['sender']) . '</code></td><td>' . ($r['subject'] === '' ? '<span class="muted">Re: oggetto originale</span>' : h($r['subject']))
+            . '</td><td>' . nl2br(h($r['body'])) . '</td></tr>', $f['rules']));
+        $form = $pid === '' ? '' : '<section class="card" id="autoreply-form"><h2>Risposte del periodo dal ' . h(mail_dt_label($f['start'])) . ' al ' . h(mail_dt_label($f['end'])) . '</h2>
+<table class="rules"><tr><th>Mittente</th><th>Oggetto</th><th>Testo della risposta</th></tr>' . $rulesHtml . '</table></section>';
+    }
+    return '<section class="card" id="autoreply"><h2>Risponditore automatico</h2>' . $status
+        . ($rows !== '' ? '<table><tr><th>Inizio</th><th>Fine</th><th>Risponde</th><th class="num">Regole</th><th>Stato</th><th></th></tr>' . $rows . '</table>' : '')
+        . '</section>' . $form;
+}
+
 return [
     'id' => 'mail', 'title' => 'Posta', 'path' => '/mail', 'order' => 30,
     'enabled' => fn() => (server_info()['mail'] ?? 'no') === 'yes',
@@ -64,7 +156,7 @@ return [
         'GET /mail' => 'mail.view', 'POST /mail/domain-add' => 'mail.manage', 'POST /mail/domain-del' => 'mail.manage',
         'GET /mail/domain' => 'mail.view', 'POST /mail/domain-quota-alerts' => 'mail.manage', 'POST /mail/quota-notify' => 'mail.manage',
         'POST /mail/domain-protocols' => 'mail.manage', 'GET /mail/user' => 'mail.view', 'POST /mail/user-protocols' => 'mail.manage',
-        'POST /mail/autoreply-save' => 'mail.manage', 'POST /mail/autoreply-del' => 'mail.manage', 'POST /mail/user-add' => 'mail.manage',
+        'POST /mail/autoreply-save' => 'mail.autoreply', 'POST /mail/autoreply-del' => 'mail.autoreply', 'POST /mail/user-add' => 'mail.manage',
         'POST /mail/user-passwd' => 'mail.manage', 'POST /mail/user-toggle' => 'mail.manage', 'POST /mail/user-quota' => 'mail.manage',
         'POST /mail/user-del' => 'mail.manage', 'POST /mail/alias-add' => 'mail.manage', 'POST /mail/alias-del' => 'mail.manage',
     ],
@@ -254,90 +346,6 @@ supera di nuovo. 0 = nessun avviso.</p>
                   . ' (' . h($qn[2]) . '%), inviato il ' . h(mail_dt_label($qn[3]))
                   . ((int)$qn[0] < (int)$qn[1] ? ' <small class="muted">· ora lo spazio è sotto la soglia</small>' : '') . '</dd>'
                 : '';
-            // ----- risponditore
-            $canAr = can_do('/mail/autoreply-save');
-            $periods = helper_rows(['mail', 'autoreply-list', $e]);
-            $rows = ''; $now = null; $next = null;
-            foreach ($periods as $p) {
-                if (count($p) < 6) continue;
-                [$id, $st, $en, $mode, $state, $n] = $p;
-                if ($state === 'attivo') $now = $p;
-                if ($state === 'programmato' && $next === null) $next = $p;
-                $badge = ['attivo' => '<span class="badge ok">attivo ora</span>', 'programmato' => '<span class="badge run">programmato</span>',
-                    'concluso' => '<span class="badge off">concluso</span>'][$state] ?? h($state);
-                $rows .= '<tr><td>' . h(mail_dt_label($st)) . '</td><td>' . h(mail_dt_label($en)) . '</td><td>' . h(MAIL_MODES[$mode] ?? $mode) . '</td>'
-                    . '<td class="num">' . h($n) . '</td><td>' . $badge . '</td><td class="actions">'
-                    . '<a class="btn small" href="/mail/user?e=' . h(urlencode($e)) . '&p=' . h($id) . '#autoreply-form">' . ($canAr ? 'Modifica' : 'Dettagli') . '</a> '
-                    . button_form('/mail/autoreply-del', ['email' => $e, 'id' => $id], 'Elimina', 'small danger', 'Eliminare il periodo dal ' . mail_dt_label($st) . '?')
-                    . '</td></tr>';
-            }
-            $status = $now ? '<div class="flash ok"><strong>Risponditore attivo</strong> fino al ' . h(mail_dt_label($now[2])) . '.</div>'
-                : ($next ? '<div class="flash warn"><strong>Risponditore non attivo.</strong> Il prossimo periodo inizia il ' . h(mail_dt_label($next[1])) . '.</div>'
-                         : '<p class="muted">Nessun periodo programmato: il risponditore non è attivo.</p>');
-            // ----- modulo del periodo (nuovo, modifica o bozza dopo un errore)
-            $pid = preg_match('/^[0-9]{1,10}$/', get('p')) ? get('p') : '';
-            $f = ['id' => '', 'start' => '', 'end' => '', 'mode' => 'first', 'rules' => [['sender' => '*', 'subject' => '', 'body' => '']]];
-            if (isset($_SESSION['autoreply_draft']) && $_SESSION['autoreply_draft']['email'] === $e) {
-                $f = $_SESSION['autoreply_draft']; $pid = $f['id'];
-            } elseif ($pid !== '') {
-                $r = helper(['mail', 'autoreply-show', $e, $pid]);
-                if ($r['ok']) {
-                    $f = ['id' => $pid, 'start' => '', 'end' => '', 'mode' => 'first', 'rules' => []];
-                    foreach (preg_split('/\R/', trim($r['out'])) as $l) {
-                        $c = explode("\t", $l);
-                        if ($c[0] === 'period' && count($c) >= 5) { $f['start'] = str_replace(' ', 'T', $c[2]); $f['end'] = str_replace(' ', 'T', $c[3]); $f['mode'] = $c[4]; }
-                        if ($c[0] === 'rule' && count($c) >= 4) {
-                            $f['rules'][] = ['sender' => $c[1], 'subject' => $c[2] === '-' ? '' : (string)base64_decode($c[2]), 'body' => (string)base64_decode($c[3])];
-                        }
-                    }
-                } else { flash('error', 'Periodo non trovato.'); $pid = ''; }
-            }
-            unset($_SESSION['autoreply_draft']);
-            $ruleRow = fn(array $r) => '<tr class="rule"><td><input name="rule_sender[]" value="' . h($r['sender']) . '" placeholder="*" required data-label="Mittente"></td>'
-                . '<td><input name="rule_subject[]" value="' . h($r['subject']) . '" placeholder="Re: oggetto originale" maxlength="200"></td>'
-                . '<td><textarea name="rule_body[]" rows="4" required data-label="Testo della risposta">' . h($r['body']) . '</textarea></td>'
-                . '<td><button type="button" class="btn small" data-rule-del title="Togli la regola">✕</button></td></tr>';
-            $rulesHtml = implode('', array_map($ruleRow, $f['rules'] ?: [['sender' => '*', 'subject' => '', 'body' => '']]));
-            $modeOpts = '';
-            foreach (MAIL_MODES as $k => $l) $modeOpts .= '<option value="' . $k . '"' . ($f['mode'] === $k ? ' selected' : '') . '>' . h(ucfirst($l)) . '</option>';
-            $form = '<form method="post" action="/mail/autoreply-save" id="autoreply-form" class="card" data-busy data-validate novalidate>' . csrf_field()
-                . '<input type="hidden" name="email" value="' . h($e) . '"><input type="hidden" name="id" value="' . h($pid) . '">
-<h2>' . ($pid !== '' ? 'Modifica periodo' : 'Nuovo periodo') . '</h2>
-<div class="row"><label>Inizio <input type="datetime-local" name="start" value="' . h($f['start']) . '" required></label>
-<label>Fine <input type="datetime-local" name="end" value="' . h($f['end']) . '" required></label>
-<label>Rispondi <select name="mode">' . $modeOpts . '</select></label></div>
-<p class="muted">Ora del server. Il risponditore si attiva da solo all\'inizio e si spegne alla fine; a ogni nuovo periodo
-l\'elenco dei mittenti a cui ha già risposto riparte da zero. I periodi di una casella non possono sovrapporsi.</p>
-<h3>Risposte per mittente</h3>
-<table class="rules"><tr><th>Mittente</th><th>Oggetto</th><th>Testo della risposta</th><th></th></tr>' . $rulesHtml . '</table>
-<template id="rule-tpl">' . $ruleRow(['sender' => '', 'subject' => '', 'body' => '']) . '</template>
-<p><button type="button" class="btn small" data-rule-add>+ Aggiungi regola</button></p>
-<p class="muted">Mittente: <code>io@miaposta.it</code> (indirizzo esatto) · <code>@miaposta.it</code> (dominio, compresi i sottodomini)
-· <code>*.it</code> (dominio di primo livello) · <code>*</code> (tutti gli altri). Se più regole valgono per lo stesso mittente si usa
-la più precisa, in quest\'ordine. Oggetto vuoto = «Re: » e l\'oggetto del messaggio ricevuto.
-Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna.</p>
-<div class="buttons"><button class="btn primary">Salva periodo</button>'
-                . ($pid !== '' ? ' <a class="btn" href="/mail/user?e=' . h(urlencode($e)) . '#autoreply">Annulla modifica</a>' : '') . '</div></form>
-<script nonce="' . csp_nonce() . '">
-(function () {
-  var f = document.getElementById("autoreply-form"), tb = f.querySelector("table.rules tbody") || f.querySelector("table.rules");
-  f.addEventListener("click", function (ev) {
-    if (ev.target.closest("[data-rule-add]")) {
-      if (f.querySelectorAll("tr.rule").length >= 30) return;
-      tb.insertAdjacentHTML("beforeend", document.getElementById("rule-tpl").innerHTML);
-      var rows = f.querySelectorAll("tr.rule"); rows[rows.length - 1].querySelector("input").focus();
-    }
-    var del = ev.target.closest("[data-rule-del]");
-    if (del && f.querySelectorAll("tr.rule").length > 1) del.closest("tr").remove();
-  });
-})();
-</script>';
-            if (!$canAr) {   // sola lettura: solo le risposte del periodo scelto
-                $rulesHtml = implode('', array_map(fn($r) => '<tr><td><code>' . h($r['sender']) . '</code></td><td>' . ($r['subject'] === '' ? '<span class="muted">Re: oggetto originale</span>' : h($r['subject']))
-                    . '</td><td>' . nl2br(h($r['body'])) . '</td></tr>', $f['rules']));
-                $form = $pid === '' ? '' : '<section class="card" id="autoreply-form"><h2>Risposte del periodo dal ' . h(mail_dt_label($f['start'])) . ' al ' . h(mail_dt_label($f['end'])) . '</h2>
-<table class="rules"><tr><th>Mittente</th><th>Oggetto</th><th>Testo della risposta</th></tr>' . $rulesHtml . '</table></section>';
-            }
             page($e, '
 <div class="grid2">
 <section class="card"><h2>Casella</h2><dl>
@@ -352,9 +360,7 @@ Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna
 <p class="muted">Togli la spunta per escludere un protocollo per questa casella. Si possono scegliere solo i protocolli attivi
 nel dominio (<a href="/mail/domain?d=' . h(urlencode($d)) . '">impostali qui</a>). La ricezione della posta resta sempre attiva.</p>
 <button class="btn primary">Salva protocolli</button></form></section>') . '</div>
-<section class="card" id="autoreply"><h2>Risponditore automatico</h2>' . $status
-                . ($rows !== '' ? '<table><tr><th>Inizio</th><th>Fine</th><th>Risponde</th><th class="num">Regole</th><th>Stato</th><th></th></tr>' . $rows . '</table>' : '')
-                . '</section>' . $form,
+' . mail_autoreply_html($e),
                 ['Posta' => '/mail', $d => '/mail/domain?d=' . urlencode($d), $e => '']);
         },
 

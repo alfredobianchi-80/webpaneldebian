@@ -181,6 +181,7 @@ case "$action" in
     # Sottocomandi di ftp-admin.sh; password e chiave pubblica arrivano da stdin
     sub="${1:-}"; shift || true
     RE_FTPUSER='^[a-z0-9][a-z0-9._-]{2,31}$'
+    RE_PUSER='^[A-Za-z0-9._-]{1,64}$'
     RE_PATH='^/[A-Za-z0-9._@+=, /-]{0,1000}$'
     RE_EXP='^([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}|never)$'
     RE_MIN='^(-1|0|[1-9][0-9]{0,6})$'
@@ -198,12 +199,14 @@ case "$action" in
                      --rw|--ro)      chkpath "${2:-}"; args+=("$1" "$2"); shift ;;
                      --expires)      chk "$RE_EXP" "${2:-}" scadenza; args+=("$1" "$2"); shift ;;
                      --delete-after) chk "$RE_MIN" "${2:-}" minuti; args+=("$1" "$2"); shift ;;
-                     --create)       args+=("$1") ;;
+                     --create|--temp) args+=("$1") ;;
+                     --by)           chk "$RE_PUSER" "${2:-}" "utente del pannello"; args+=("$1" "$2"); shift ;;
                      *) fail "opzione non ammessa: $1" ;;
                    esac
                    shift
                  done
                  set -- "${args[@]}" ;;
+      temp-list) [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_PUSER" "$1" "utente del pannello" ;;
       path-add)  [[ $# -ge 3 && $# -le 4 ]] || fail "argomenti errati"
                  chk "$RE_FTPUSER" "$1" utente; chkpath "$2"; [[ "$3" =~ ^(ro|rw)$ ]] || fail "modo non valido"
                  [[ $# -eq 3 || "$4" == --create ]] || fail "opzione non ammessa: $4" ;;

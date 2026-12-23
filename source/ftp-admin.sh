@@ -21,6 +21,10 @@
 #   path-mode   <utente> <percorso> <ro|rw>
 #   path-del    <utente> <percorso>                 (i file restano)
 #       --create crea la cartella se manca (solo dentro FTP_DATA_ROOT)
+#   free-add    <utente> --temp --by <utente del pannello> --expires ... --rw|--ro PERCORSO
+#       account temporaneo: un solo percorso in una sottocartella di FTP_DATA_ROOT,
+#       scadenza obbligatoria entro FTP_TEMP_MAX_DAYS, eliminazione un giorno dopo
+#   temp-list   <utente del pannello>               i suoi account temporanei (TSV)
 #
 # Scadenza (tutti gli account):
 #   user-expire <utente> <"AAAA-MM-GG HH:MM"|never> [MINUTI]
@@ -78,6 +82,24 @@ exists() { [[ -n "$(sql "SELECT id FROM ftp_users WHERE username='$1'")" ]]; }
 need_user() { need "$1"; valid_user "$1" && exists "$1" || die "Account $1 non trovato"; }
 field()  { sql "SELECT IFNULL($2,'') FROM ftp_users WHERE username='$1'"; }
 acc_dir() { echo "$ACC_ROOT/$1"; }
+
+# ----- account temporanei (creati dal pannello da utenti con diritti limitati)
+TEMP_DAYS="${FTP_TEMP_MAX_DAYS:-7}"
+[[ "$TEMP_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || TEMP_DAYS=7
+TEMP_DELETE_AFTER=1440          # minuti: eliminati un giorno dopo la scadenza
+valid_panel_user() { [[ "$1" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; }
+# Colonna aggiunta con la 0.13.0: il pannello si può aggiornare senza rilanciare 04-ftp-server.sh
+ensure_created_by() {
+  [[ -n "$(sql "SHOW COLUMNS FROM ftp_users LIKE 'created_by'")" ]] || sql "ALTER TABLE ftp_users
+    ADD COLUMN IF NOT EXISTS created_by VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'utente del pannello, account temporanei' AFTER created"
+}
+# check_temp <percorso>: solo sottocartelle di FTP_DATA_ROOT, anche seguendo i collegamenti
+check_temp() {
+  local r root
+  root="$(realpath -m -- "$DATA_ROOT")"; r="$(realpath -m -- "$1")"
+  [[ "$r" != "$root" ]] && under "$r" "$root" \
+    || die "Percorso non ammesso per un account temporaneo: $1 (solo sottocartelle di $DATA_ROOT)"
+}
 
 read_password() {
   local p1 p2
@@ -331,17 +353,19 @@ access_label() {
 
 # ----- argomenti -------------------------------------------------------------
 cmd="${1:-help}"; shift || true
-TSV=no; CREATE=no; EXPIRES=""; DEL_AFTER=""; PATHS=(); MODES=(); POS=()
+TSV=no; CREATE=no; TEMP=no; BY=""; EXPIRES=""; DEL_AFTER=""; PATHS=(); MODES=(); POS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tsv)    TSV=yes ;;
     --create) CREATE=yes ;;
-    --rw|--ro|--expires|--delete-after)
+    --temp)   TEMP=yes ;;
+    --rw|--ro|--expires|--delete-after|--by)
       [[ $# -ge 2 ]] || die "$1 richiede un valore"
       case "$1" in
         --rw|--ro)      PATHS+=("$2"); MODES+=("${1#--}") ;;
         --expires)      EXPIRES="$2" ;;
         --delete-after) DEL_AFTER="$2" ;;
+        --by)           BY="$2" ;;
       esac
       shift ;;
     -1)       POS+=("$1") ;;
@@ -388,6 +412,17 @@ case "$cmd" in
     exists "$a1" && die "L'account $a1 esiste già"
     name_free "$a1" || die "Esiste già un utente di sistema $a1: scegli un altro nome"
     exp="$(parse_expiry "$EXPIRES")" || exit 1
+    if [[ $TEMP == yes ]]; then
+      valid_panel_user "$BY" || die "Un account temporaneo richiede --by <utente del pannello>"
+      [[ $exp != NULL ]] || die "Un account temporaneo deve avere una scadenza"
+      (( $(date -d "${exp//\'/}" +%s) <= $(date +%s) + TEMP_DAYS * 86400 )) \
+        || die "La scadenza può essere al massimo tra $TEMP_DAYS giorni"
+      [[ ${#PATHS[@]} -eq 1 ]] || die "Un account temporaneo ha un solo percorso"
+      check_temp "${PATHS[0]}"
+      DEL_AFTER=$TEMP_DELETE_AFTER
+      ensure_created_by
+    elif [[ -n "$BY" ]]; then die "--by vale solo con --temp"
+    fi
     da="$(parse_minutes "${DEL_AFTER:--1}")" || exit 1
     real=()
     for i in "${!PATHS[@]}"; do
@@ -403,6 +438,7 @@ case "$cmd" in
     uid="$(id -u "$a1")"; gid="$(getent group "$FTP_GROUP" | cut -d: -f3)"
     sql "INSERT INTO ftp_users (username,password,kind,site,access,dir,uid,gid,expires,delete_after)
          VALUES ('$a1','$h','free','','','$(acc_dir "$a1")',$uid,$gid,$exp,$da)"
+    [[ $TEMP == no ]] || sql "UPDATE ftp_users SET created_by='$BY' WHERE username='$a1'"
     for i in "${!real[@]}"; do
       n="$(mount_name "$a1" "${real[$i]}")"
       sql "INSERT INTO ftp_paths (username,name,path,mode) VALUES ('$a1',$(q "$n"),$(q "${real[$i]}"),'${MODES[$i]}')"
@@ -410,6 +446,17 @@ case "$cmd" in
     done
     tree_build "$a1"; sync_access "$a1"
     ok "Account libero $a1 creato con ${#real[@]} percorsi${EXPIRES:+, scade il $EXPIRES}" ;;
+
+  temp-list)
+    by="${POS[0]:-}"; valid_panel_user "$by" || die "Utente del pannello non valido"
+    ensure_created_by
+    now="$(date +%s)"
+    printf 'limits\t%s\t%s\t%s\t%s\n' "$TEMP_DAYS" "$(date -d "@$now" '+%F %H:%M')" \
+      "$(date -d "@$((now + 86400))" '+%F %H:%M')" "$(date -d "@$((now + TEMP_DAYS * 86400))" '+%F %H:%M')"
+    sql "SELECT 'account', u.username, u.active, u.expired, IFNULL(DATE_FORMAT(u.expires,'%Y-%m-%d %H:%i'),'-'),
+        u.delete_after, DATE_FORMAT(u.created,'%Y-%m-%d %H:%i'), IFNULL(p.path,'-'), IFNULL(p.mode,'-')
+      FROM ftp_users u LEFT JOIN ftp_paths p ON p.username=u.username
+      WHERE BINARY u.created_by='$by' ORDER BY u.created DESC, u.username, p.id" ;;
 
   path-add)
     need_user "$a1"; need "$a2"
@@ -502,13 +549,14 @@ case "$cmd" in
 
   user-show)
     need_user "$a1"
-    IFS=$'\t' read -r u kind site access active expired expires da created key < <(sql "SELECT username, kind,
+    ensure_created_by
+    IFS=$'\t' read -r u kind site access active expired expires da created by key < <(sql "SELECT username, kind,
       IF(site='','-',site), IF(access='','-',access), active, expired,
       IFNULL(DATE_FORMAT(expires,'%Y-%m-%d %H:%i'),'-'), delete_after,
-      DATE_FORMAT(created,'%Y-%m-%d %H:%i'), IFNULL(sftp_key,'') FROM ftp_users WHERE username='$a1'")
+      DATE_FORMAT(created,'%Y-%m-%d %H:%i'), IF(created_by='','-',created_by), IFNULL(sftp_key,'') FROM ftp_users WHERE username='$a1'")
     fp=""; [[ -n "$key" ]] && fp="$(ssh-keygen -l -f /dev/stdin <<<"$key" 2>/dev/null || true)"
     if [[ $TSV == yes ]]; then
-      printf 'account\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$kind" "$site" "$access" "$active" "$expired" "$expires" "$da" "$created"
+      printf 'account\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$kind" "$site" "$access" "$active" "$expired" "$expires" "$da" "$created" "$by"
       [[ -n "$fp" ]] && printf 'key\t%s\n' "$fp"
       sql "SELECT 'path', name, path, mode FROM ftp_paths WHERE username='$a1' ORDER BY id"
     else
@@ -517,6 +565,7 @@ case "$cmd" in
       echo "Stato:       $([[ $expired == 1 ]] && echo scaduto || { [[ $active == 1 ]] && echo attivo || echo disattivato; })"
       echo "Scadenza:    ${expires/#-/nessuna}"
       echo "Eliminazione: $(case "$da" in -1) echo mai ;; 0) echo "alla scadenza" ;; *) echo "$da minuti dopo la scadenza" ;; esac)"
+      echo "Creato:      $created$([[ $by == - ]] || echo " da $by (temporaneo)")"
       echo "Chiave SFTP: ${fp:-nessuna}"
       echo "Cartella:    $(acc_dir "$u")"
       if [[ $kind == free ]]; then
