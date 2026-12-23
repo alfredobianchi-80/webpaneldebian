@@ -121,7 +121,7 @@ verranno rilanciati.</p>
                     . ' · <span id="job-state">' . sys_job_badge($job) . '</span></p>
 <details class="job-details"' . ($open ? ' open' : '') . '><summary>Dettagli</summary>
 <pre class="log" id="job-log">' . h($job['log'] ?: '(nessun messaggio)') . '</pre></details></div>
-<script>
+<script nonce="' . csp_nonce() . '">
 (function () {
   var box = document.getElementById("job");
   if (!box || box.getAttribute("data-running") !== "1") return;
@@ -188,7 +188,7 @@ PHP-FPM e Apache vengono ricaricati.</p>')
                 . '<form method="post" action="/system/pkg-install" id="pkg-form" data-busy>' . csrf_field() . '
 <div class="row"><label>Pacchetti da installare <input name="pkgs" id="pkgs" placeholder="es. php8.4-intl php8.4-redis" autocomplete="off"></label></div>
 <button class="btn primary"' . ($running ? ' disabled' : '') . '>Installa</button></form>
-<script>
+<script nonce="' . csp_nonce() . '">
 document.querySelectorAll("input[data-pkg]").forEach(function (c) {
   c.addEventListener("change", function () {
     var f = document.getElementById("pkgs"), l = f.value.split(/\s+/).filter(Boolean), p = c.getAttribute("data-pkg");

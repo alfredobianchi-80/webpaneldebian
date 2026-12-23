@@ -69,10 +69,14 @@ function mfa_uri(string $secret, string $user): string {
     return "otpauth://totp/$host:" . rawurlencode($user) . '?secret=' . base32_encode($secret) . "&issuer=$host";
 }
 
-/** Immagine PNG del QR; la chiave passa via stdin, mai come argomento */
+/**
+ * Immagine PNG del QR (null se qrencode manca o fallisce); la chiave passa via stdin, mai
+ * come argomento. open_basedir vieta al pannello di aprire /usr/bin e /dev: per questo non
+ * si controlla prima se il programma esiste e si usa 'null' invece del file /dev/null.
+ */
 function mfa_qr_png(string $uri): ?string {
     $p = @proc_open(['/usr/bin/qrencode', '-t', 'PNG', '-s', '6', '-m', '4', '-o', '-'],
-                    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+                    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['null']], $pipes);
     if (!is_resource($p)) return null;
     fwrite($pipes[0], $uri); fclose($pipes[0]);
     $png = stream_get_contents($pipes[1]); fclose($pipes[1]);

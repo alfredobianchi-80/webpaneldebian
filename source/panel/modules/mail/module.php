@@ -308,7 +308,7 @@ la più precisa, in quest\'ordine. Oggetto vuoto = «Re: » e l\'oggetto del mes
 Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna.</p>
 <div class="buttons"><button class="btn primary">Salva periodo</button>'
                 . ($pid !== '' ? ' <a class="btn" href="/mail/user?e=' . h(urlencode($e)) . '#autoreply">Annulla modifica</a>' : '') . '</div></form>
-<script>
+<script nonce="' . csp_nonce() . '">
 (function () {
   var f = document.getElementById("autoreply-form"), tb = f.querySelector("table.rules tbody") || f.querySelector("table.rules");
   f.addEventListener("click", function (ev) {

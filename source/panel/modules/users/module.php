@@ -20,9 +20,9 @@ function enroll_form(array $u, string $action): string {
         return '<div class="flash error"><strong>Associazione non possibile: manca la chiave di cifratura. Sul server lancia '
             . 'panel/install-panel.sh, che la crea.</strong></div>';
     }
-    $qr = is_executable('/usr/bin/qrencode')
+    $qr = mfa_qr_png(mfa_uri($secret, $u['username'])) !== null
         ? '<img class="qr" src="/mfa/qr?v=' . bin2hex(random_bytes(4)) . '" alt="Codice QR da inquadrare con l\'app">'
-        : '<p class="muted">Codice QR non disponibile (manca il pacchetto qrencode): scrivi la chiave a mano.</p>';
+        : '<p class="muted">Codice QR non disponibile (il programma qrencode manca o non funziona): scrivi la chiave a mano.</p>';
     return '<ol class="steps">
 <li>Apri l\'app di autenticazione sul telefono (Google Authenticator, Microsoft Authenticator o simili) e aggiungi un account.
 <small>In Microsoft Authenticator scegli «Altro account».</small></li>
@@ -244,7 +244,7 @@ return [
 <p><button type="button" class="btn small" id="add-ip" data-ip="' . h(client_ip()) . '">Aggiungi il mio IP attuale (' . h(client_ip()) . ')</button></p>'
 . confirm_fields() . '<button class="btn primary">Salva</button></form></section>
 </div>
-<script>
+<script nonce="' . csp_nonce() . '">
 document.getElementById("add-ip").addEventListener("click", function () {
   var t = document.getElementById("mfa-ips"), ip = this.getAttribute("data-ip"), l = t.value.split(/\s+/).filter(Boolean);
   if (l.indexOf(ip) < 0) l.push(ip);
@@ -315,7 +315,7 @@ document.getElementById("add-ip").addEventListener("click", function () {
 <p><strong>Salvali adesso: non verranno più mostrati.</strong> Servono per entrare senza il telefono e ognuno vale una volta sola. I codici precedenti non valgono più.</p>
 <pre class="log" id="codes">' . h(implode("\n", $r['codes'])) . '</pre>
 <div class="buttons"><button type="button" class="btn" id="copy">Copia</button><a class="btn primary" href="/">Li ho salvati</a></div></div>
-<script>
+<script nonce="' . csp_nonce() . '">
 document.getElementById("copy").addEventListener("click", function () {
   var b = this;
   navigator.clipboard.writeText(document.getElementById("codes").textContent).then(function () { b.textContent = "Copiati"; }, function () { b.textContent = "Copia non riuscita"; });
