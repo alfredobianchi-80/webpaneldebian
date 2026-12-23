@@ -98,6 +98,9 @@ CONF
 chmod 440 /etc/sudoers.d/server-panel
 visudo -cf /etc/sudoers.d/server-panel >/dev/null || { rm -f /etc/sudoers.d/server-panel; die "Regola sudo non valida"; }
 ok "Helper $HELPER autorizzato per l'utente panel"
+if command -v mariadb >/dev/null; then
+  bash "$SETUP_DIR/db-admin.sh" grants-fix || warn "Accessi ai database non controllati: rilancia db-admin.sh grants-fix"
+fi
 
 # -----------------------------------------------------------------------------
 step "Pannello 3/6 File dell'applicazione"

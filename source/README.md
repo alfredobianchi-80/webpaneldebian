@@ -208,6 +208,7 @@ sudo bash db-admin.sh revoke gest_app report
 sudo bash db-admin.sh user-passwd gest_app
 sudo bash db-admin.sh db-list                          # dimensione, tabelle e sito collegato
 sudo bash db-admin.sh user-list
+sudo bash db-admin.sh grants-fix                       # ripara gli accessi dalla rete creati con le versioni 0.11.2-0.14.0
 sudo bash db-admin.sh help
 ```
 

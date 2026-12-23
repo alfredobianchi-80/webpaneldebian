@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.14.0**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.14.1**
 
 ---
 
@@ -79,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → **0.14.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → **0.14.1**.
 
 ## 6. Decisioni per area
 
@@ -110,6 +110,10 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - Accesso dall'esterno facoltativo (`DB_REMOTE`), con TLS e reti ammesse per ogni utente; regole ufw
   gestite in automatico.
 - Database di sistema (mysql, sys, posta, FTP, DNS...) protetti: visibili solo in Sistema.
+- Nei `GRANT` il `_` del nome è protetto (dalla 0.11.2), quindi `mysql.db.Db` contiene `nome\_db`: per mostrarlo o
+  confrontarlo si tolgono le barre (`DB_NAME_SQL` in `db-admin.sh`) e il client si usa con `-r`, altrimenti le raddoppia.
+- `db-admin.sh grants-fix` ripara gli accessi dalla rete creati con le versioni 0.11.2-0.14.0; lo lancia
+  `install-panel.sh` a ogni aggiornamento (se non c'è nulla da riparare non cambia niente).
 
 ### FTP
 - Account **legati a un sito** (tipi di accesso: full, httpdocs, httpdocs-ro, httpdocs-logs, logs, logs-ro)
@@ -328,3 +332,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.12.0 | Utenti con diritti limitati: gruppi e autorizzazioni («Gestire i servizi», «Vedere tutte le pagine»), pagina «Il tuo profilo», controllo unico per ogni pagina e azione; chi esisteva già resta amministratore; blocco del ritorno a versioni precedenti se esistono utenti limitati; `panel-admin.sh users` e `make-admin` |
 | 0.13.0 | Autorizzazioni «Creare account FTP temporanei» (pagina «FTP temporanei», `FTP_TEMP_MAX_DAYS`, `ftp-admin.sh free-add --temp` e `temp-list`) e «Gestire i risponditori» (pagina «Risponditori») |
 | 0.14.0 | Utenti: password modificabile dalla scheda, «Cambio password al prossimo accesso», data dell'ultimo cambio; conferma con il solo codice e solo per amministratori e proprio utente. FTP temporanei: cartella fissa, scadenza massima predefinita, proroga una volta sola, password, eliminazione, 5 giorni prima dell'eliminazione automatica; chi ha creato l'account visibile agli amministratori. Stato: «Posta (IMAP/POP3)» |
+| 0.14.1 | Database: corretti i nomi mostrati con le barre rovesciate in «Accesso a» (`asset\\_mynet\\_local`), con il collegamento che dava «Nome database non valido», e l'elenco «Utenti con accesso» vuoto nella scheda del database. Gli utenti abilitati da una rete con le versioni 0.11.2-0.14.0 non avevano accesso al database: corretto, e gli accessi già creati vengono riparati con l'aggiornamento (`db-admin.sh grants-fix`). «Togli accesso» toglie anche i permessi creati prima della 0.11.2 |

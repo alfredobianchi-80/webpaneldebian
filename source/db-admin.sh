@@ -18,6 +18,8 @@
 #   user-del    <utente>             elimina l'utente
 #   grant       <utente> <database>  dà a un utente esistente l'accesso a un altro database
 #   revoke      <utente> <database>  toglie l'accesso
+#   grants-fix                       ripara gli accessi dalla rete creati con le versioni
+#                                    0.11.2-0.14.0 (lo lancia install-panel.sh)
 #
 # Accesso dall'esterno (con DB_REMOTE="yes" in server.conf):
 #   remote-setup                     applica DB_REMOTE: ascolto in rete, TLS, firewall
@@ -38,7 +40,11 @@ require_root
 load_config
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
-sql() { mariadb -N -B -e "$1"; }
+# -r: senza, il client raddoppia le barre rovesciate (asset\_x diventa asset\\_x)
+sql() { mariadb -N -B -r -e "$1"; }
+# In mysql.db il nome è un modello con il _ protetto (asset\_x): questa espressione lo
+# riporta al nome vero. CHAR(92) è la barra rovesciata.
+DB_NAME_SQL="REPLACE(d.Db, CHAR(92), '')"
 need() { [[ -n "${1:-}" ]] || usage 1; }
 
 PROTECTED_DB=" mysql information_schema performance_schema sys ${MAIL_DB_NAME:-mailserver} ${FTP_DB_NAME:-ftpserver} ${DNS_DB_NAME:-powerdns} "
@@ -241,10 +247,10 @@ case "$cmd" in
 
   user-list)
     where=""
-    if [[ -n "$a1" ]]; then valid_db "$a1"; where="AND d.Db='$a1'"; fi
+    if [[ -n "$a1" ]]; then valid_db "$a1"; where="AND $DB_NAME_SQL='$a1'"; fi
     FMT='%-32s %-40s %s\n'
     [[ $TSV == yes ]] || row UTENTE DATABASE "ACCESSO DALLA RETE"
-    sql "SELECT u.User, COALESCE(GROUP_CONCAT(DISTINCT d.Db ORDER BY d.Db SEPARATOR ' '), '')
+    sql "SELECT u.User, COALESCE(GROUP_CONCAT(DISTINCT $DB_NAME_SQL ORDER BY $DB_NAME_SQL SEPARATOR ' '), '')
          FROM mysql.user u LEFT JOIN mysql.db d ON d.User=u.User AND d.Host=u.Host
          WHERE u.Host='localhost' $where GROUP BY u.User ORDER BY u.User" |
     while IFS=$'\t' read -r user dbs; do
@@ -298,11 +304,31 @@ case "$cmd" in
       if [[ $cmd == grant ]]; then
         sql "GRANT ALL PRIVILEGES ON \`$a2e\`.* TO '$a1'@'$h'"
       else
-        sql "REVOKE ALL PRIVILEGES ON \`$a2e\`.* FROM '$a1'@'$h'" 2>/dev/null || true
+        # Tutte le forme in cui il permesso può essere registrato: anche senza la
+        # protezione del _ (prima della 0.11.2)
+        while IFS= read -r d; do
+          [[ -n "$d" ]] && sql "REVOKE ALL PRIVILEGES ON \`$d\`.* FROM '$a1'@'$h'"
+        done < <(sql "SELECT d.Db FROM mysql.db d WHERE d.User='$a1' AND d.Host='$h' AND $DB_NAME_SQL='$a2'")
       fi
     done < <(user_hosts "$a1")
     sql "FLUSH PRIVILEGES"
     if [[ $cmd == grant ]]; then ok "$a1 ora può accedere a $a2"; else ok "Accesso di $a1 a $a2 revocato"; fi ;;
+
+  grants-fix)
+    # Fino alla 0.14.0 host-add registrava il nome con le barre raddoppiate: l'utente
+    # entrava dalla rete ma senza accesso al database. Lo ridò solo se l'utente ce l'ha
+    # ancora in locale, altrimenti tolgo soltanto la voce sbagliata.
+    n=0
+    while IFS=$'\t' read -r user h bad name; do
+      [[ -n "$user" && "$PROTECTED_USER" != *" $user "* ]] || continue
+      if [[ -n "$(sql "SELECT 1 FROM mysql.db d WHERE d.User='$user' AND d.Host='localhost' AND $DB_NAME_SQL='$name' LIMIT 1")" ]]; then
+        sql "GRANT ALL PRIVILEGES ON \`${name//_/\\_}\`.* TO '$user'@'$h'"
+      fi
+      sql "REVOKE ALL PRIVILEGES ON \`$bad\`.* FROM '$user'@'$h'"
+      n=$((n + 1))
+    done < <(sql "SELECT d.User, d.Host, d.Db, $DB_NAME_SQL FROM mysql.db d JOIN mysql.user u ON u.User=d.User AND u.Host=d.Host
+                  WHERE d.Host<>'localhost' AND INSTR(d.Db, CONCAT(CHAR(92), CHAR(92)))>0")
+    if (( n )); then sql "FLUSH PRIVILEGES"; ok "Accessi dalla rete riparati: $n"; else info "Nessun accesso dalla rete da riparare"; fi ;;
 
   host-add)
     need "$a1"; need "$a2"; valid_user "$a1"; not_protected_user "$a1"
