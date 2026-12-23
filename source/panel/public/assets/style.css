@@ -184,3 +184,9 @@ th[aria-sort=descending] .fm-sort::after { content: " \25BC"; }
 .steps small { display: block; color: var(--muted); }
 .qr { display: block; margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; image-rendering: pixelated; }
 .secret { font-size: 15px; letter-spacing: .04em; word-break: break-word; }
+/* Utenti con diritti limitati: colonne rimaste sole a tutta larghezza, file in sola lettura */
+.grid2 > :only-child { grid-column: 1 / -1; }
+.fm-ro .fm-check { display: none; }
+.perms label.check { align-items: flex-start; margin-bottom: 8px; }
+.perms label.check input { margin-top: 4px; }
+.perms small { display: block; color: var(--muted); }

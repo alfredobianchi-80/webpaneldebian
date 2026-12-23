@@ -42,6 +42,11 @@ function dns_help(): string {
 return [
     'id' => 'dns', 'title' => 'DNS', 'path' => '/dns', 'order' => 40,
     'enabled' => fn() => (server_info()['dns'] ?? 'no') === 'yes',
+    'access' => [
+        'GET /dns' => 'dns.view', 'POST /dns/add' => 'dns.manage', 'GET /dns/zone' => 'dns.view', 'POST /dns/record-add' => 'dns.manage',
+        'POST /dns/record-edit' => 'dns.manage', 'POST /dns/record-del' => 'dns.manage', 'POST /dns/sync' => 'dns.manage',
+        'POST /dns/check' => 'dns.view', 'POST /dns/dnssec' => 'dns.manage', 'POST /dns/del' => 'dns.manage',
+    ],
     'routes' => [
         'GET /dns' => function () {
             $info = server_info();
@@ -63,14 +68,14 @@ return [
 <div class="grid2 wide-left">
 <section class="card"><h2>Zone</h2>
 <table><tr><th>Zona</th><th>Record</th><th>DNSSEC</th><th>Seriale</th></tr>' . $rows . '</table>'
-                . ($cand !== '' ? '<h2>Domini senza zona</h2><table>' . $cand . '</table>' : '') . '</section>
-<section class="card"><h2>Nuova zona</h2>
+                . ($cand !== '' && can_do('/dns/add') ? '<h2>Domini senza zona</h2><table>' . $cand . '</table>' : '') . '</section>
+<section class="card">' . only('/dns/add', '<h2>Nuova zona</h2>
 <form method="post" action="/dns/add" data-busy>' . csrf_field() . '
 <label>Dominio <input name="z" required placeholder="esempio.it"></label>
 <label>IP per i record A <input name="ip" placeholder="' . h($info['dns_ip'] ?? '') . '"></label>
 <label class="check"><input type="checkbox" name="empty" value="1"> Zona vuota (solo SOA e NS)</label>
 <p class="muted">Senza «zona vuota» vengono creati anche i record per i siti, la posta (MX, SPF, DMARC, DKIM) e l\'FTP del dominio.</p>
-<button class="btn primary">Crea zona</button></form>
+<button class="btn primary">Crea zona</button></form>') . '
 <h2>Delega presso il registrar</h2>
 <dl><dt>Nameserver</dt><dd>' . ($ns ? implode('<br>', array_map(fn($n) => '<code>' . h($n) . '</code>', $ns)) : '<span class="muted">DNS_NS non impostato</span>') . '</dd>
 <dt>Questo server</dt><dd><code>' . h($info['dns_ip'] ?? '') . '</code>' . ($ns ? ' (' . h($ns[0]) . ')' : '') . '</dd>
@@ -99,12 +104,12 @@ return [
                 $rows .= '<tr><td><b>' . h($name) . '</b></td><td><span class="badge">' . h($type) . '</span></td><td>' . h($ttl) . '</td>'
                     . '<td class="wrap"><code>' . h($content) . '</code></td><td class="actions">'
                     . ($fixed ? '<small class="muted">automatico</small>' :
-                        '<details class="inline-details"><summary class="btn small">Modifica</summary>'
+                        only('/dns/record-edit', '<details class="inline-details"><summary class="btn small">Modifica</summary>'
                         . '<form method="post" action="/dns/record-edit" data-busy>' . csrf_field()
                         . '<input type="hidden" name="z" value="' . h($z) . '"><input type="hidden" name="id" value="' . h($id) . '">'
                         . '<input name="content" value="' . h($content) . '" required>'
                         . '<input name="ttl" class="num" value="' . h($ttl) . '" inputmode="numeric">'
-                        . '<button class="btn small primary">Salva</button></form></details>'
+                        . '<button class="btn small primary">Salva</button></form></details>')
                         . button_form('/dns/record-del', ['z' => $z, 'id' => $id], 'Elimina', 'small danger', "Eliminare $name $type?"))
                     . '</td></tr>';
             }
@@ -118,7 +123,7 @@ return [
 <div class="buttons">'
                 . button_form('/dns/sync', $f, 'Aggiungi record per siti e posta', '')
                 . button_form('/dns/check', $f, 'Controlla zona', '') . '</div></section>
-<div class="grid2">
+<div class="grid2">' . only('/dns/record-add', '
 <section class="card"><h2>Nuovo record</h2>
 <form method="post" action="/dns/record-add" data-busy>' . csrf_field() . '<input type="hidden" name="z" value="' . h($z) . '">
 <div class="row"><label>Nome <input name="name" required placeholder="@ oppure www"></label>
@@ -126,7 +131,7 @@ return [
 <label>TTL <input name="ttl" inputmode="numeric" placeholder="3600"></label></div>
 <label>Contenuto <input name="content" required></label>
 ' . dns_help() . '
-<button class="btn primary">Aggiungi</button></form></section>
+<button class="btn primary">Aggiungi</button></form></section>') . '
 <section class="card"><h2>DNSSEC</h2>'
                 . ($zone['dnssec']
                     ? '<p><span class="badge ok">zona firmata</span></p><p>Record DS da inserire presso il registrar:</p><pre class="log">'
@@ -134,11 +139,11 @@ return [
                         . button_form('/dns/dnssec', $f + ['on' => '0'], 'Disattiva DNSSEC', 'warn', 'Hai già tolto il record DS presso il registrar? Altrimenti il dominio smette di funzionare.')
                     : '<p class="muted">La firma protegge le risposte da falsificazioni. Dopo l\'attivazione va inserito il record DS presso il registrar.</p>'
                         . button_form('/dns/dnssec', $f + ['on' => '1'], 'Attiva DNSSEC', 'primary', "Firmare la zona $z?")) . '
-<details><summary>File di zona</summary><pre class="log">' . h(trim($export['out'])) . '</pre></details>
+<details><summary>File di zona</summary><pre class="log">' . h(trim($export['out'])) . '</pre></details>' . only('/dns/del', '
 <details class="danger-zone"><summary>Elimina zona</summary>
 <form method="post" action="/dns/del" data-confirm="Eliminare la zona ' . h($z) . ' con tutti i record?" data-busy>' . csrf_field()
                 . '<input type="hidden" name="z" value="' . h($z) . '"><p class="muted">Il dominio smetterà di risolvere finché punta a questo server.</p>'
-                . '<button class="btn danger">Elimina ' . h($z) . '</button></form></details>
+                . '<button class="btn danger">Elimina ' . h($z) . '</button></form></details>') . '
 </section></div>', ['DNS' => '/dns', $z => '']);
         },
 

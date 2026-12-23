@@ -150,6 +150,12 @@ function sites_modules_post(string $k): ?string {
 
 return [
     'id' => 'sites', 'title' => 'Siti web', 'path' => '/sites', 'order' => 20,
+    'access' => [
+        'GET /sites' => 'sites.view', 'POST /sites/du' => 'sites.view', 'GET /sites/new' => 'sites.manage', 'POST /sites/new' => 'sites.manage',
+        'GET /sites/view' => 'sites.view', 'POST /sites/update' => 'sites.manage', 'POST /sites/modules' => 'sites.manage',
+        'POST /sites/ssl' => 'sites.manage', 'POST /sites/enable' => 'sites.manage', 'POST /sites/db-credentials' => 'sites.secrets',
+        'POST /sites/cert' => 'sites.secrets', 'POST /sites/disable' => 'sites.manage', 'POST /sites/delete' => 'sites.manage',
+    ],
     'routes' => [
         'GET /sites' => function () {
             $rows = '';
@@ -184,8 +190,8 @@ return [
                     . '<td>' . badge(($s['ENABLED'] ?? 'yes') === 'yes') . '</td>'
                     . '<td><a href="' . h($url) . '" target="_blank" rel="noopener">apri ↗</a></td></tr>';
             }
-            if ($rows === '') $rows = '<tr><td colspan="9" class="muted">Nessun sito. Creane uno con il pulsante qui sopra.</td></tr>';
-            page('Siti web', '<p><a class="btn primary" href="/sites/new">+ Nuovo sito</a></p>
+            if ($rows === '') $rows = '<tr><td colspan="9" class="muted">Nessun sito.' . (can_route('GET /sites/new') ? ' Creane uno con il pulsante qui sopra.' : '') . '</td></tr>';
+            page('Siti web', (can_route('GET /sites/new') ? '<p><a class="btn primary" href="/sites/new">+ Nuovo sito</a></p>' : '') . '
 <section class="card">' . ($all ? filter_bar('sites-table', [
                 ['key' => 'dominio', 'label' => 'Dominio', 'type' => 'multi', 'options' => filter_options($fv['dominio'] ?? [])],
                 ['key' => 'sito', 'label' => 'Sito', 'type' => 'text', 'placeholder' => 'es. www, shop'],
@@ -361,7 +367,7 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
       . (in_array(substr(str_replace(['.', '-'], '_', $fqdn), 0, 64), explode(' ', $s['DB']), true)
           ? ' <small>(credenziali del database principale in ' . h($s['SITE_DIR'] . '/db-credentials.txt') . ')</small> '
             . button_form('/sites/db-credentials', ['fqdn' => $fqdn], 'Mostra credenziali', 'small') : '')
-    : 'nessuno') . ' · <a href="/db?site=' . h(urlencode($fqdn)) . '">nuovo database del sito</a></dd>
+    : 'nessuno') . only('/db/add', ' · <a href="/db?site=' . h(urlencode($fqdn)) . '">nuovo database del sito</a>') . '</dd>
 ' . ($creds !== null ? '<dt id="db-credentials">Credenziali</dt><dd><pre class="log creds">' . h($creds) . '</pre>
 <small class="muted">Contenuto di <code>db-credentials.txt</code>, mostrato solo ora: ricaricando la pagina sparisce. ·
 <a href="/sites/view?' . h($q) . '">Nascondi</a></small></dd>' : '') . '
@@ -374,14 +380,14 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
                 . ' · <a href="/files/view?e=' . h(rawurlencode('site:' . $fqdn)) . '">File</a> · <a href="/files/view?e=' . h(rawurlencode('logs:' . $fqdn)) . '">File di log</a>'
                 . ((server_info()['ftp'] ?? 'no') === 'yes'
                     ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count(helper_rows(['ftp-user-list', $fqdn])) . ')</a>' : '') . '</p>'
-                . ($ssl ? '<h3>Certificato HTTPS</h3>
+                . ($ssl && can_do('/sites/cert') ? '<h3>Certificato HTTPS</h3>
 <form method="post" action="/sites/cert" class="cert-dl">' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
 <label class="check"><input type="checkbox" name="key" value="1"> includi la chiave privata</label>
 <button class="btn small">Scarica certificati (zip)</button></form>
 <p class="muted">Copia del certificato ' . ($mode === 'yes' ? 'Let\'s Encrypt' : 'autofirmato') . ' usato dal sito: certificato, catena completa'
                     . ($mode === 'yes' ? ', certificati intermedi' : '') . ' e un file con scadenza e nomi coperti. La chiave privata
 va scaricata solo se serve (per esempio per usare il certificato su un altro server) e conservata in modo sicuro.</p>' : '') . '
-</section>
+</section>' . only('/sites/update', '
 <section class="card"><h2>Modifica</h2>
 <form method="post" action="/sites/update" data-busy>' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
 <label>PHP <select name="php">' . sites_php_options($s['PHP'] ?? 'no') . '</select></label>
@@ -404,15 +410,15 @@ va scaricata solo se serve (per esempio per usare il certificato su un altro ser
 <label class="check"><input type="checkbox" name="files" value="1"> Elimina anche i file e i log</label>
 <label class="check"><input type="checkbox" name="db" value="1"> Elimina anche il database</label>
 <button class="btn danger">Elimina</button></form></details>
-</section></div>
+</section>') . '</div>
 <section class="card" id="modules"><h2>Moduli richiesti dal sito</h2>
 <p class="muted">Elenca i moduli di cui il sito ha bisogno (separati da spazio o virgola): il pannello controlla che ci siano
 e indica quelli mancanti. I moduli PHP sono verificati sulla versione PHP del sito' . (($s['PHP'] ?? 'no') !== 'no' ? ' (' . h($s['PHP']) . ')' : '') . '.</p>
-' . $modBox . '
+' . ($modBox === '' && !can_do('/sites/modules') ? '<p>Nessun modulo indicato.</p>' : $modBox) . only('/sites/modules', '
 <form method="post" action="/sites/modules" data-busy>' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
 <div class="row"><label>Moduli PHP <input name="mod_php" value="' . h($modPhp) . '" placeholder="es. intl gd mysqli zip"></label>
 <label>Moduli Apache <input name="mod_apache" value="' . h($modApache) . '" placeholder="es. rewrite headers expires"></label></div>
-<button class="btn primary">Salva e verifica</button></form></section>
+<button class="btn primary">Salva e verifica</button></form>') . '</section>
 <section class="card" id="log"><h2>Log <small>(ultime 200 righe)</small></h2><nav class="tabs">' . $tabs . '</nav>
 <pre class="log">' . h(trim($lines['ok'] ? $lines['out'] : $lines['err']) ?: '(nessuna riga)') . '</pre></section>',
                 ['Siti web' => '/sites', $fqdn => '']);

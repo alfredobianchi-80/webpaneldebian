@@ -300,7 +300,7 @@ fi
 step "Pannello 6/6 Amministratore"
 # -----------------------------------------------------------------------------
 if [[ -z "$(cli list)" ]]; then
-  cred="$(cli add "$PANEL_ADMIN_USER")"
+  cred="$(cli add "$PANEL_ADMIN_USER" --admin)"
   save_secret PANEL_ADMIN_USER "$PANEL_ADMIN_USER"
   save_secret PANEL_ADMIN_PASSWORD "${cred#*:}"
   ok "Creato l'utente $PANEL_ADMIN_USER (password in /root/.server-setup-secrets)"
@@ -316,9 +316,9 @@ cat <<SUM
   Il certificato è autofirmato: al primo accesso il browser chiede di accettarlo.
 
   Utenti del pannello da riga di comando:
-    sudo -u panel php $PANEL_DIR/bin/panel-user.php add|passwd|del|list <utente>
+    sudo -u panel php $PANEL_DIR/bin/panel-user.php add|passwd|del|list <utente>   (add --admin = amministratore)
   Autenticazione a due fattori: $(is_yes "$PANEL_MFA" && echo "attiva" || echo "SPENTA (PANEL_MFA)")
-    sudo bash $SETUP_DIR/panel-admin.sh mfa-status | mfa-reset <utente>
+    sudo bash $SETUP_DIR/panel-admin.sh mfa-status | mfa-reset <utente> | users | make-admin <utente>
 
 SUM
 ok "Pannello pronto"

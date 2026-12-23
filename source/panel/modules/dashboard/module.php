@@ -19,6 +19,9 @@ const DASH_STOP_WARN = ['mariadb' => 'Siti, posta, FTP e DNS che usano il databa
 
 return [
     'id' => 'dashboard', 'title' => 'Stato', 'path' => '/', 'order' => 10,
+    'access' => [
+        'GET /' => ['dashboard.view', 'services.control'], 'POST /service' => 'services.control',
+    ],
     'routes' => [
         'GET /' => function () {
             $rows = '';
@@ -73,13 +76,14 @@ return [
             $sites = count(glob(cfg('sites_meta_dir', '/etc/server-setup/sites') . '/*.conf'));
             $info = server_info();
             $mailDomains = ($info['mail'] ?? 'no') === 'yes' ? count(helper_rows(['mail-domain-list'])) : '-';
+            $manage = can('*') ? 'gestisci' : 'vedi';
             page('Stato del server', '
 <div class="tiles">
 <div class="tile"><span>Carico</span><b>' . h(number_format($load[0], 2)) . '</b><small>' . h(number_format($load[1], 2) . ' / ' . number_format($load[2], 2)) . '</small></div>
 <div class="tile"><span>Memoria</span><b>' . $memUsed . '%</b>' . usage_bar($memUsed) . '</div>
 <div class="tile"><span>Acceso da</span><b>' . floor($up / 86400) . ' g</b><small>' . gmdate('H:i', $up % 86400) . ' h</small></div>
-<div class="tile"><span>Siti</span><b>' . $sites . '</b><small><a href="/sites">gestisci</a></small></div>
-<div class="tile"><span>Domini di posta</span><b>' . h((string)$mailDomains) . '</b><small><a href="/mail">gestisci</a></small></div>
+<div class="tile"><span>Siti</span><b>' . $sites . '</b><small>' . link_if('/sites', $manage, '', '') . '</small></div>
+<div class="tile"><span>Domini di posta</span><b>' . h((string)$mailDomains) . '</b><small>' . link_if('/mail', $manage, '', '') . '</small></div>
 ' . $tiles . '
 </div>
 <section class="card"><h2>Servizi</h2><table><tr><th>Servizio</th><th>Nome</th><th>Stato</th><th></th></tr>' . $rows . '</table>

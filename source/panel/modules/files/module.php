@@ -12,8 +12,8 @@ const FM_MAX_ROWS = 5000;
 const FM_CHUNK = 16777216;   // blocchi di caricamento: sotto upload_max_filesize (64 MB)
 
 /**
- * Unico punto in cui si decide se l'utente può usare un elemento. Oggi tutti gli
- * utenti del pannello sono amministratori; qui andranno i limiti per utente.
+ * Unico punto in cui si decide se l'utente può usare un elemento. Oggi i diritti valgono
+ * per tutti gli elementi (li controlla app/perms.php); qui andrebbero limiti per elemento.
  */
 function fm_allowed(string $el): bool { return current_user() !== null && $el !== ''; }
 
@@ -183,6 +183,11 @@ function fm_panel(string $id, string $title, string $body): string {
 
 return [
     'id' => 'files', 'title' => 'File', 'path' => '/files', 'order' => 37,
+    'access' => [
+        'GET /files' => 'files.view', 'GET /files/view' => 'files.view', 'GET /files/dirs' => 'files.view', 'GET /files/get' => 'files.download',
+        'POST /files/download' => 'files.download', 'POST /files/mkdir' => 'files.manage', 'POST /files/rename' => 'files.manage',
+        'POST /files/move' => 'files.manage', 'POST /files/delete' => 'files.manage', 'POST /files/upload' => 'files.manage',
+    ],
     'routes' => [
         // ------------------------------------------------------- elementi ----
         'GET /files' => function () {
@@ -230,14 +235,14 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                 flash('error', 'Cartella non disponibile.', (string)$err);
                 redirect($dir === '' ? '/files' : fm_url($e['id']));
             }
-            $rows = ''; $types = [];
+            $rows = ''; $types = []; $canGet = can('files.download'); $canEdit = can('files.manage') && !$e['ro'];
             foreach ($items as $f) {
                 $types[] = $f['type'];
                 $enc = rawurlencode($f['name']);
                 $prot = $e['kind'] === 'docker' && $dir === '' && $f['name'] === 'compose.yaml';
                 $label = h(str_replace(["\n", "\r", "\t"], ['␊', '␍', '␉'], $f['name']));
                 if ($f['dir']) $a = '<a class="fm-name fm-dir" href="' . h(fm_url($e['id'], fm_join($dir, $f['name']))) . '">' . $label . '</a>';
-                elseif ($f['file']) $a = '<a class="fm-name fm-file" title="Scarica" href="/files/get?e=' . h(rawurlencode($e['id']) . '&p=' . rawurlencode($dir) . '&n=' . $enc) . '">' . $label . '</a>';
+                elseif ($f['file'] && $canGet) $a = '<a class="fm-name fm-file" title="Scarica" href="/files/get?e=' . h(rawurlencode($e['id']) . '&p=' . rawurlencode($dir) . '&n=' . $enc) . '">' . $label . '</a>';
                 else $a = '<span class="fm-name fm-file">' . $label . '</span>';
                 $rows .= '<tr' . filter_row(['nome' => $f['name'], 'tipo' => $f['type'], 'dim' => $f['dir'] ? '' : (string)$f['size'],
                         'vis' => str_starts_with($f['name'], '.') ? 'nascosti' : 'visibili'])
@@ -255,9 +260,9 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
             $up = $dir === '' ? '' : '<tr class="fm-up"><td></td><td colspan="6"><a class="fm-name fm-dir" href="'
                 . h(fm_url($e['id'], str_contains($dir, '/') ? dirname($dir) : '')) . '">..</a> <small class="muted">cartella superiore</small></td></tr>';
             $bar = '<div class="fm-bar"><span class="fm-count muted">Nessun elemento selezionato</span>'
-                . $selForm('/files/download') . '<button class="btn" data-need="1">Scarica</button></form>';
+                . only('/files/download', $selForm('/files/download') . '<button class="btn" data-need="1">Scarica</button></form>');
             $panels = '';
-            if (!$e['ro']) {
+            if ($canEdit) {
                 $bar .= '<button type="button" class="btn" data-need="1" data-edit data-panel="fm-move">Sposta</button>'
                     . '<button type="button" class="btn" data-need="one" data-edit data-panel="fm-rename">Rinomina</button>'
                     . $selForm('/files/delete') . '<button class="btn warn" data-need="1" data-edit>Elimina</button></form>'
@@ -279,9 +284,9 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
 <ul class="fm-progress"></ul>
 <div class="buttons"><button class="btn primary">Carica</button><button type="button" class="btn" data-close>Chiudi</button></div></form>');
             }
-            $bar .= '</div>';
+            $bar = $canGet || $canEdit ? $bar . '</div>' : '';
             $warn = '';
-            if ($e['kind'] === 'docker' && function_exists('dk_apps') && (dk_apps()[$e['name']]['run'] ?? 0) > 0) {
+            if ($e['kind'] === 'docker' && function_exists('dk_apps') && $canEdit && (dk_apps()[$e['name']]['run'] ?? 0) > 0) {
                 $warn = '<div class="flash warn"><strong>L\'app è in funzione.</strong> Eliminare, spostare o sovrascrivere file in uso (per esempio di un database) può danneggiarne i dati: '
                     . 'se serve, <a href="/docker/app?name=' . h($e['name']) . '">ferma prima l\'app</a>.</div>';
             }
@@ -294,7 +299,8 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                     . ($search !== '' ? '<a class="btn" href="' . h(fm_url($e['id'], $dir)) . '">Mostra tutto</a>' : '') . '</form>';
             }
             $th = fn(string $k, string $l, string $c = '') => '<th' . ($c !== '' ? ' class="' . $c . '"' : '') . '><button type="button" class="fm-sort" data-sort="' . $k . '">' . $l . '</button></th>';
-            page(h(fm_title($e)), $warn . $searchBox . '<section class="card fm" id="fm">' . $bar . $panels
+            if (!$canGet) $searchBox .= '<p class="muted">Sola lettura: vedi i nomi dei file, ma non puoi aprirli né scaricarli.</p>';
+            page(h(fm_title($e)), $warn . $searchBox . '<section class="card fm' . ($bar === '' ? ' fm-ro' : '') . '" id="fm">' . $bar . $panels
                 . ($items ? filter_bar('fm-table', [
                     ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'placeholder' => 'es. .php, index'],
                     ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => filter_options($types)],
@@ -303,7 +309,7 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                 ]) : '') . '<table id="fm-table"><tr><th class="fm-check"><input type="checkbox" id="fm-all" aria-label="Seleziona tutti"></th>'
                 . $th('nome', 'Nome') . $th('tipo', 'Tipo') . $th('dim', 'Dimensione', 'num') . $th('data', 'Ultima modifica') . $th('prop', 'Proprietario') . $th('perm', 'Permessi') . '</tr>'
                 . $up . $rows . ($items ? '' : '<tr><td></td><td colspan="6" class="muted">' . ($search !== '' ? 'Nessun nome corrisponde alla ricerca.' : 'La cartella è vuota.') . '</td></tr>') . '</table>'
-                . ($e['ro'] ? '<p class="muted">I log sono in sola lettura: si possono consultare e scaricare.</p>' : '') . '</section>', fm_crumbs($e, $dir));
+                . ($e['ro'] ? '<p class="muted">I log sono in sola lettura' . ($canGet ? ': si possono consultare e scaricare' : '') . '.</p>' : '') . '</section>', fm_crumbs($e, $dir));
         },
 
         'GET /files/dirs' => function () {   // sottocartelle, per la scelta della destinazione

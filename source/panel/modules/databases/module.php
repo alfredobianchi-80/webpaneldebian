@@ -34,7 +34,7 @@ function db_user_nets(string $user, array $nets, string $back): string {
             . button_form('/db/host-del', ['user' => $user, 'net' => $n, 'back' => $back], '×', 'small link', "Togliere a $user l'accesso da $n?") . '</span> ';
     }
     if ($html === '') $html = '<span class="muted">solo locale</span> ';
-    if (!db_remote()) return $html;
+    if (!db_remote() || !can_do('/db/host-add')) return $html;
     return $html . '<details class="inline-details"><summary class="btn small">+ rete</summary>'
         . '<form method="post" action="/db/host-add">' . csrf_field()
         . '<input type="hidden" name="user" value="' . h($user) . '"><input type="hidden" name="back" value="' . h($back) . '">'
@@ -62,21 +62,28 @@ function db_password_ok(string $p): bool {
     return true;
 }
 function db_pma_link(): string {
+    if (!can('databases.manage')) return '';
     $info = server_info();
     if (($info['pma'] ?? 'no') !== 'yes') return '';
     $url = 'http://' . ($_SERVER['SERVER_ADDR'] ?? '') . ($info['pma_alias'] ?? '/phpmyadmin');
     return '<a class="btn" href="' . h($url) . '" target="_blank" rel="noopener">Apri phpMyAdmin ↗</a>';
 }
 function db_user_actions(string $user, string $back): string {
-    return '<details class="inline-details"><summary class="btn small">Password</summary>'
+    return only('/db/user-passwd', '<details class="inline-details"><summary class="btn small">Password</summary>'
         . '<form method="post" action="/db/user-passwd">' . csrf_field()
         . '<input type="hidden" name="user" value="' . h($user) . '"><input type="hidden" name="back" value="' . h($back) . '">'
         . '<input type="password" name="password" minlength="10" placeholder="vuota = generata" autocomplete="new-password">'
-        . '<button class="btn small primary">Imposta</button></form></details>';
+        . '<button class="btn small primary">Imposta</button></form></details>');
 }
 
 return [
     'id' => 'databases', 'title' => 'Database', 'path' => '/db', 'order' => 27,
+    'access' => [
+        'GET /db' => 'databases.view', 'POST /db/add' => 'databases.manage', 'GET /db/view' => 'databases.view', 'POST /db/del' => 'databases.manage',
+        'POST /db/user-add' => 'databases.manage', 'POST /db/grant' => 'databases.manage', 'POST /db/revoke' => 'databases.manage',
+        'POST /db/user-passwd' => 'databases.manage', 'POST /db/host-add' => 'databases.manage', 'POST /db/host-del' => 'databases.manage',
+        'POST /db/user-del' => 'databases.manage',
+    ],
     'routes' => [
         'GET /db' => function () {
             $rows = '';
@@ -110,7 +117,7 @@ return [
 <div class="grid2 wide-left">
 <section class="card"><h2>Database</h2>
 <table><tr><th>Nome</th><th>Dimensione</th><th>Tabelle</th><th>Sito</th></tr>' . $rows . '</table>
-<p class="muted">I database di sistema, della posta, dell\'FTP e del DNS non sono mostrati.</p></section>
+<p class="muted">I database di sistema, della posta, dell\'FTP e del DNS non sono mostrati.</p></section>' . only('/db/add', '
 <section class="card"><h2>Nuovo database</h2>
 <form method="post" action="/db/add" data-busy>' . csrf_field() . '
 <label>Sito <select name="site">' . $sopts . '</select></label>
@@ -119,7 +126,7 @@ return [
 <label class="check"><input type="checkbox" name="with_user" value="1" checked> Crea anche un utente con lo stesso nome</label>
 <label>Password utente (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <p class="muted">Lettere minuscole, numeri e _. Il nome utente è lungo al massimo 32 caratteri.</p>
-<button class="btn primary">Crea</button></form></section></div>
+<button class="btn primary">Crea</button></form></section>') . '</div>
 <section class="card"><h2>Utenti</h2>
 <table><tr><th>Utente</th><th>Accesso a</th><th>Dalla rete</th><th></th></tr>' . $urows . '</table>
 <p class="muted">' . $remote . '</p></section>');
@@ -175,7 +182,7 @@ return [
 <dt>Connessione</dt><dd><code>localhost:3306</code>' . (db_remote() ? '<br>dall\'esterno: <code>' . h($info['db_remote_host'] ?? '') . ':3306</code>'
                     . (($info['db_remote_tls'] ?? 'yes') === 'yes' ? ' (TLS obbligatorio)' : '') : '') . '</dd></dl>
 <p>' . db_pma_link() . '</p>
-<h2>Utenti con accesso</h2><table><tr><th>Utente</th><th>Dalla rete</th><th></th></tr>' . $rows . '</table></section>
+<h2>Utenti con accesso</h2><table><tr><th>Utente</th><th>Dalla rete</th><th></th></tr>' . $rows . '</table></section>' . only('/db/user-add', '
 <section class="card"><h2>Nuovo utente</h2>
 <form method="post" action="/db/user-add" data-busy>' . csrf_field() . '<input type="hidden" name="name" value="' . h($name) . '">
 <label>Nome utente <input name="user" pattern="[a-z0-9_]{1,32}" required></label>
@@ -188,7 +195,7 @@ return [
                 . ($d['site'] !== '' ? '<p class="flash warn">È il database del sito ' . h($d['site']) . ': il sito potrebbe smettere di funzionare.</p>' : '')
                 . '<form method="post" action="/db/del" data-confirm="Eliminare il database ' . h($name) . ' con tutti i dati?" data-busy>' . csrf_field()
                 . '<input type="hidden" name="name" value="' . h($name) . '"><button class="btn danger">Elimina ' . h($name) . '</button></form></details>
-</section></div>', ['Database' => '/db', $name => '']);
+</section>') . '</div>', ['Database' => '/db', $name => '']);
         },
 
         'POST /db/del' => function () {

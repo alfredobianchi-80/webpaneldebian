@@ -11,6 +11,7 @@ const PANEL_CONFIG = '/etc/server-setup/panel.php';
 $GLOBALS['cfg'] = is_file(PANEL_CONFIG) ? require PANEL_CONFIG : [];
 function cfg(string $k, $default = null) { return $GLOBALS['cfg'][$k] ?? $default; }
 require_once __DIR__ . '/mfa.php';
+require_once __DIR__ . '/perms.php';
 
 // ---------------------------------------------------------------- utilità --
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
@@ -45,11 +46,11 @@ function db(): PDO {
         id INTEGER PRIMARY KEY, ts TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         username TEXT, ip TEXT, action TEXT, detail TEXT, ok INTEGER)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT, ts INTEGER)');
-    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 1) db_upgrade($pdo);
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 2) db_upgrade($pdo);
     return $pdo;
 }
 
-/** 0.11.0: autenticazione a due fattori e sessioni revocabili */
+/** Aggiornamento del database: 1 = due fattori e sessioni revocabili (0.11.0), 2 = gruppi (0.12.0) */
 function db_upgrade(PDO $pdo): void {
     $pdo->exec('BEGIN IMMEDIATE');
     // Un'altra richiesta può averlo già fatto mentre questa aspettava
@@ -62,6 +63,10 @@ function db_upgrade(PDO $pdo): void {
         $pdo->exec('CREATE TABLE mfa_recovery (user_id INTEGER NOT NULL, hash TEXT NOT NULL)');
         $pdo->exec('CREATE TABLE mfa_fail (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, ts INTEGER NOT NULL)');
         $pdo->exec('PRAGMA user_version=1');
+    }
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 2) {
+        db_upgrade_perms($pdo);
+        $pdo->exec('PRAGMA user_version=2');
     }
     $pdo->exec('COMMIT');
 }
@@ -207,11 +212,15 @@ function try_login(string $user, string $pass): string {
     return $row['mfa_secret'] !== null ? 'code' : 'enroll';
 }
 
-function delete_user(string $username): void {
+/** false se è l'ultimo amministratore: in quel caso non elimina nulla */
+function delete_user(string $username): bool {
     $id = db_value('SELECT id FROM users WHERE username=?', [$username]);
-    if ($id === null) return;
-    // Anche i dati MFA: SQLite può riassegnare lo stesso id a un utente nuovo
-    foreach (['mfa_recovery WHERE user_id', 'mfa_fail WHERE user_id', 'users WHERE id'] as $t) db()->prepare("DELETE FROM $t=?")->execute([$id]);
+    if ($id === null) return true;
+    // Anche i dati collegati: SQLite può riassegnare lo stesso id a un utente nuovo
+    return keep_one_admin(function () use ($id) {
+        foreach (['mfa_recovery WHERE user_id', 'mfa_fail WHERE user_id', 'group_members WHERE user_id', 'user_perms WHERE user_id',
+            'users WHERE id'] as $t) db()->prepare("DELETE FROM $t=?")->execute([$id]);
+    });
 }
 
 function login_fail(): void {
@@ -367,8 +376,9 @@ function server_info(): array {
 // ------------------------------------------------------- moduli e router ----
 /**
  * Ogni modulo è una cartella in modules/ con un file module.php che ritorna:
- *   ['id'=>..., 'title'=>..., 'order'=>int, 'menu'=>bool,
- *    'enabled'=>callable|null, 'routes'=>['GET /percorso'=>callable, ...]]
+ *   ['id'=>..., 'title'=>..., 'order'=>int, 'menu'=>bool|callable,
+ *    'enabled'=>callable|null, 'routes'=>['GET /percorso'=>callable, ...],
+ *    'access'=>['GET /percorso'=>autorizzazione, ...]]   (vedi app/perms.php)
  */
 function load_modules(): array {
     $mods = [];
@@ -389,6 +399,11 @@ function dispatch(array $modules): void {
     $key = ($_SERVER['REQUEST_METHOD'] ?? 'GET') . ' ' . $path;
     foreach ($modules as $m) {
         if (isset($m['routes'][$key])) {
+            // Unico controllo dei diritti: vale per tutte le pagine e le azioni
+            if (!can_route($key)) {
+                if ($key === 'GET /') redirect(home_url());
+                deny();
+            }
             if (str_starts_with($key, 'POST ')) csrf_check();
             $GLOBALS['active_module'] = $m['id'];
             ($m['routes'][$key])();

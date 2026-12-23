@@ -79,10 +79,21 @@ source_problem() {
   done
 }
 
+# Prima della 0.12.0 il pannello non conosce i gruppi: tornando indietro gli utenti con
+# diritti limitati diventerebbero amministratori. Stampa il motivo se la versione non va bene.
+downgrade_problem() {
+  local new="$1" cli=/opt/server-panel/bin/panel-user.php list
+  [[ -f "$cli" && -f /opt/server-panel/app/perms.php ]] || return 0
+  if [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && dpkg --compare-versions "$new" ge 0.12.0; then return 0; fi
+  list="$(cd / && runuser -u panel -- php "$cli" limited)" || { echo "impossibile leggere gli utenti del pannello: non installo una versione precedente alla 0.12.0"; return; }
+  [[ -z "$list" ]] || echo "la versione $new non conosce i diritti limitati: questi utenti diventerebbero amministratori: $(xargs <<<"$list"). Eliminali prima di tornare indietro"
+}
+
 case "$cmd" in
   panel-source)
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
     prob="$(source_problem "$src")"
+    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$src/panel/VERSION" 2>/dev/null || true)")"
     printf 'source\t%s\n' "${src:--}"
     printf 'source_version\t%s\n' "$(cat "$src/panel/VERSION" 2>/dev/null || echo -)"
     printf 'installed_version\t%s\n' "$(cat /opt/server-panel/VERSION 2>/dev/null || echo -)"
@@ -91,6 +102,7 @@ case "$cmd" in
   panel-update)
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
     prob="$(source_problem "$src")"
+    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$src/panel/VERSION" 2>/dev/null || true)")"
     [[ -z "$prob" ]] || die "Aggiornamento non possibile: $prob"
     info "Aggiornamento del pannello da $src (versione $(cat "$src/panel/VERSION" 2>/dev/null || echo ?))"
     # exec: install-panel.sh sovrascrive anche questo script in /opt/server-setup
@@ -139,6 +151,7 @@ case "$cmd" in
     printf 'source\t%s\n' "${src:--}"
     if [[ -z "$src" ]]; then prob="cartella di origine non registrata: lancia una volta install-panel.sh dalla cartella copiata sul server"
     else prob="$(source_problem "$src" | grep -v 'non appartiene a root o è modificabile da altri utenti: esegui' || true)"; fi
+    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$base/panel/VERSION" 2>/dev/null || true)")"
     printf 'problem\t%s\n' "${prob:--}"
     declare -A changed=()
     while IFS= read -r f; do
@@ -166,6 +179,8 @@ case "$cmd" in
     # I file dentro la cartella vengono resi di root qui sotto; le cartelle superiori devono già essere sicure
     prob="$(source_problem "$src" | grep -v 'non appartiene a root o è modificabile da altri utenti: esegui' || true)"
     [[ -z "$prob" ]] || die "Cartella di origine non sicura: $prob"
+    prob="$(downgrade_problem "$(cat "$base/panel/VERSION" 2>/dev/null || true)")"
+    [[ -z "$prob" ]] || die "Aggiornamento non possibile: $prob"
     steps=()
     for k in "$@"; do
       [[ -n "${STEP_SCRIPT[$k]:-}" ]] || die "Script non ammesso: $k (solo 02 03 04 05 06)"

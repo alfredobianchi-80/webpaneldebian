@@ -83,6 +83,13 @@ function ftp_expiry_fields(string $expires = '', string $deleteAfter = '-1'): st
 return [
     'id' => 'ftp', 'title' => 'FTP', 'path' => '/ftp', 'order' => 25,
     'enabled' => fn() => (server_info()['ftp'] ?? 'no') === 'yes',
+    'access' => [
+        'GET /ftp' => 'ftp.view', 'GET /ftp/account' => 'ftp.view', 'POST /ftp/add' => 'ftp.manage', 'POST /ftp/free-add' => 'ftp.manage',
+        'POST /ftp/access' => 'ftp.manage', 'POST /ftp/path-add' => 'ftp.manage', 'POST /ftp/path-mode' => 'ftp.manage',
+        'POST /ftp/path-del' => 'ftp.manage', 'POST /ftp/expire' => 'ftp.manage', 'POST /ftp/key' => 'ftp.manage',
+        'POST /ftp/key-del' => 'ftp.manage', 'POST /ftp/passwd' => 'ftp.manage', 'POST /ftp/toggle' => 'ftp.manage',
+        'POST /ftp/delete' => 'ftp.manage',
+    ],
     'routes' => [
         'GET /ftp' => function () {
             $filter = strtolower(get('site'));
@@ -111,7 +118,7 @@ return [
                         : h($expires) . '<br><small>eliminazione: ' . h(ftp_delete_label($da)) . '</small>') . '</td>'
                     . '<td>' . ($key === 'yes' ? 'chiave' : '<span class="muted">—</span>') . '</td>'
                     . '<td>' . ftp_state($active, $expired) . '</td>'
-                    . '<td class="actions">' . ftp_toggle_button($user, $active, $expired) . '<a class="btn small" href="' . h($link) . '">Gestisci</a></td></tr>';
+                    . '<td class="actions">' . ftp_toggle_button($user, $active, $expired) . '<a class="btn small" href="' . h($link) . '">' . (can('ftp.manage') ? 'Gestisci' : 'Dettagli') . '</a></td></tr>';
             }
             if ($rows === '') $rows = '<tr><td colspan="7" class="muted">Nessun account FTP' . ($filter ? ' per ' . h($filter) : '') . '.</td></tr>';
             $opts = '';
@@ -141,7 +148,7 @@ return [
                 ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'disattivato', 'expired' => 'scaduto']],
             ]) : '') . '
 <table id="ftp-table"><tr><th>Utente</th><th>Tipo</th><th>Accesso a</th><th>Scadenza</th><th>SFTP</th><th>Stato</th><th></th></tr>' . $rows . '</table></section>
-<div>
+<div>' . only('/ftp/add', '
 <section class="card"><h2>Nuovo account per un sito</h2>'
                 . ($opts === '' ? '<p class="muted">Nessun sito: crea prima un sito oppure usa un account libero.</p>' : '
 <form method="post" action="/ftp/add" data-busy>' . csrf_field() . '
@@ -161,7 +168,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
 ' . ftp_expiry_fields() . '
 <label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <button class="btn primary">Crea account libero</button></form>
-</section>
+</section>') . '
 <section class="card"><h2>Connessione</h2>
 <dl><dt>FTPS</dt><dd><code>' . h($info['ftp_host'] ?? '') . '</code>, porta 21, FTP esplicito su TLS (' . h($tls) . '), modalità passiva</dd>
 <dt>SFTP</dt><dd>' . (($info['ftp_sftp'] ?? 'no') === 'yes'
@@ -202,36 +209,36 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             if ($kind === 'site') {
                 $opts = '';
                 foreach (FTP_ACCESS as $k => $l) $opts .= '<option value="' . h($k) . '"' . ($k === $access ? ' selected' : '') . '>' . h($l) . '</option>';
-                $perm = '<section class="card"><h2>Permessi di accesso</h2>
+                $perm = '<section class="card"><h2>Permessi di accesso</h2>' . (!can_do('/ftp/access') ? '<p>' . h(FTP_ACCESS[$access] ?? $access) . '</p></section>' : '
 <form method="post" action="/ftp/access" data-busy>' . $hidden . '
 <label>Cartelle del sito <select name="access">' . $opts . '</select></label>
 <button class="btn primary">Salva</button></form>
-<p class="muted">Le sessioni aperte vengono chiuse: al prossimo accesso l\'utente vede le nuove cartelle.</p></section>';
+<p class="muted">Le sessioni aperte vengono chiuse: al prossimo accesso l\'utente vede le nuove cartelle.</p></section>');
             } else {
                 $prow = '';
                 foreach ($paths as [, $name, $path, $mode]) {
                     $files = function_exists('fm_ftp_url_for') ? fm_ftp_url_for($path) : '';
                     $prow .= '<tr><td><code>/' . h($name) . '</code></td><td><code>' . h($path) . '</code></td><td>'
-                        . '<form method="post" action="/ftp/path-mode" class="path-mode" data-busy>' . $hidden
+                        . (!can_do('/ftp/path-mode') ? h(FTP_MODES[$mode] ?? $mode) : '<form method="post" action="/ftp/path-mode" class="path-mode" data-busy>' . $hidden
                         . '<input type="hidden" name="path" value="' . h($path) . '">'
-                        . '<select name="mode">' . ftp_mode_options($mode) . '</select> <button class="btn small">Applica</button></form></td>'
+                        . '<select name="mode">' . ftp_mode_options($mode) . '</select> <button class="btn small">Applica</button></form>') . '</td>'
                         . '<td class="actions">' . ($files !== '' ? '<a class="btn small" href="' . h($files) . '">File</a>' : '') . button_form('/ftp/path-del', $f + ['path' => $path], 'Rimuovi', 'small danger', "Togliere $path a $u? I file restano.") . '</td></tr>';
                 }
                 if ($prow === '') $prow = '<tr><td colspan="4" class="muted">Nessun percorso: l\'account non vede nulla.</td></tr>';
                 $perm = '<section class="card"><h2>Percorsi e permessi</h2>
-<table><tr><th>Cartella vista</th><th>Percorso sul server</th><th>Accesso</th><th></th></tr>' . $prow . '</table>
+<table><tr><th>Cartella vista</th><th>Percorso sul server</th><th>Accesso</th><th></th></tr>' . $prow . '</table>' . only('/ftp/path-add', '
 <h3>Aggiungi percorso</h3>
 <form method="post" action="/ftp/path-add" data-busy>' . $hidden . '
 <div class="row"><input name="path" required placeholder="' . h($dataRoot . '/cartella') . '"><select name="mode">' . ftp_mode_options() . '</select></div>
 <label class="check"><input type="checkbox" name="create" value="1"> Crea la cartella se manca (solo dentro ' . h($dataRoot) . ')</label>
 <button class="btn primary">Aggiungi</button></form>
-<p class="muted">Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</code>, che non si sovrappongono tra loro.</p></section>';
+<p class="muted">Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</code>, che non si sovrappongono tra loro.</p>') . '</section>';
             }
 
-            $expForm = '<section class="card"><h2>Scadenza</h2>
+            $expForm = only('/ftp/expire', '<section class="card"><h2>Scadenza</h2>
 <form method="post" action="/ftp/expire" data-busy>' . $hidden . ftp_expiry_fields($expires, $da) . '
 <label class="check"><input type="checkbox" name="never" value="1"> Nessuna scadenza</label>
-<button class="btn primary">' . ($expired === '1' ? 'Riattiva con questa scadenza' : 'Salva scadenza') . '</button></form></section>';
+<button class="btn primary">' . ($expired === '1' ? 'Riattiva con questa scadenza' : 'Salva scadenza') . '</button></form></section>');
 
             $sftpOn = ($info['ftp_sftp'] ?? 'no') === 'yes';
             $keyForm = '<section class="card"><h2>Chiave SFTP</h2>'
@@ -240,16 +247,16 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
                     ? '<p>Chiave attuale:<br><code>' . h($fp) . '</code></p><div class="buttons">'
                       . button_form('/ftp/key-del', $f, 'Rimuovi chiave', 'small danger', "Rimuovere la chiave SFTP di $u?") . '</div>'
                     : '<p class="muted">Nessuna chiave: l\'account entra solo via FTPS con la password.</p>')
-                . '<form method="post" action="/ftp/key" data-busy>' . $hidden . '
+                . only('/ftp/key', '<form method="post" action="/ftp/key" data-busy>' . $hidden . '
 <label>Chiave pubblica (una riga, es. <code>ssh-ed25519 AAAA… nome</code>) <textarea name="key" rows="3" required></textarea></label>
-<button class="btn primary">' . ($fp !== '' ? 'Sostituisci chiave' : 'Imposta chiave') . '</button></form>'
+<button class="btn primary">' . ($fp !== '' ? 'Sostituisci chiave' : 'Imposta chiave') . '</button></form>')
                 . ($sftpOn ? '<p class="muted">Connessione: <code>sftp -P ' . h($info['ssh_port'] ?? '22') . ' ' . h($u) . '@' . h($info['ftp_host'] ?? '') . '</code></p>' : '')
                 . '</section>';
 
-            $pwForm = '<section class="card"><h2>Password FTPS</h2>
+            $pwForm = only('/ftp/passwd', '<section class="card"><h2>Password FTPS</h2>
 <form method="post" action="/ftp/passwd" data-busy>' . $hidden . '
 <label>Nuova password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
-<button class="btn primary">Imposta</button></form></section>';
+<button class="btn primary">Imposta</button></form></section>');
 
             page("FTP · $u", '<p><a href="/ftp">← tutti gli account</a></p>
 <div class="grid2 wide-left">

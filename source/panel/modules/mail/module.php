@@ -60,6 +60,14 @@ function mail_size(int $kb): string {
 return [
     'id' => 'mail', 'title' => 'Posta', 'path' => '/mail', 'order' => 30,
     'enabled' => fn() => (server_info()['mail'] ?? 'no') === 'yes',
+    'access' => [
+        'GET /mail' => 'mail.view', 'POST /mail/domain-add' => 'mail.manage', 'POST /mail/domain-del' => 'mail.manage',
+        'GET /mail/domain' => 'mail.view', 'POST /mail/domain-quota-alerts' => 'mail.manage', 'POST /mail/quota-notify' => 'mail.manage',
+        'POST /mail/domain-protocols' => 'mail.manage', 'GET /mail/user' => 'mail.view', 'POST /mail/user-protocols' => 'mail.manage',
+        'POST /mail/autoreply-save' => 'mail.manage', 'POST /mail/autoreply-del' => 'mail.manage', 'POST /mail/user-add' => 'mail.manage',
+        'POST /mail/user-passwd' => 'mail.manage', 'POST /mail/user-toggle' => 'mail.manage', 'POST /mail/user-quota' => 'mail.manage',
+        'POST /mail/user-del' => 'mail.manage', 'POST /mail/alias-add' => 'mail.manage', 'POST /mail/alias-del' => 'mail.manage',
+    ],
     'routes' => [
         'GET /mail' => function () {
             $rows = '';
@@ -74,11 +82,11 @@ return [
 <div class="grid2 wide-left">
 <section class="card"><h2>Domini</h2><table><tr><th>Dominio</th><th>Caselle</th><th>Alias</th><th>Protocolli</th><th>Stato</th><th>Creato</th></tr>'
                 . $rows . '</table></section>
-<section class="card"><h2>Nuovo dominio</h2>
+<section class="card">' . only('/mail/domain-add', '<h2>Nuovo dominio</h2>
 <form method="post" action="/mail/domain-add" data-busy>' . csrf_field() . '
 <label>Dominio <input name="domain" placeholder="esempio.it" required></label>
 <button class="btn primary">Aggiungi</button></form>
-<p class="muted">Viene creata anche la chiave DKIM; i record DNS da pubblicare compaiono nella pagina del dominio.</p>
+<p class="muted">Viene creata anche la chiave DKIM; i record DNS da pubblicare compaiono nella pagina del dominio.</p>') . '
 <p class="muted">Server di posta: <code>' . h(cfg('mail_hostname', '')) . '</code><br>IMAP 993 (SSL) · POP3 995 (SSL) · SMTP 587 (STARTTLS) o 465 (SSL)</p>
 </section></div>');
         },
@@ -119,15 +127,15 @@ return [
                 $users .= '<tr' . $attrs . '><td><a href="/mail/user?e=' . h(urlencode($email)) . '"><b>' . h($email) . '</b></a><br><small>'
                     . h(mail_proto_label($eff)) . ' · creata ' . h($created) . '</small></td>'
                     . '<td>' . h(mail_size($u['used'])) . $bar . '</td>'
-                    . '<td><form method="post" action="/mail/user-quota" class="inline">' . csrf_field()
+                    . '<td>' . (!can_do('/mail/user-quota') ? ((int)$quota > 0 ? h($quota) . ' MB' : 'illimitata') : '<form method="post" action="/mail/user-quota" class="inline">' . csrf_field()
                     . '<input type="hidden" name="domain" value="' . h($d) . '"><input type="hidden" name="email" value="' . h($email) . '">'
-                    . '<input type="number" name="quota" min="0" value="' . h($quota) . '" class="num"> MB <button class="btn small">OK</button></form></td>'
+                    . '<input type="number" name="quota" min="0" value="' . h($quota) . '" class="num"> MB <button class="btn small">OK</button></form>') . '</td>'
                     . '<td>' . badge($active === '1') . '</td><td class="actions">'
-                    . '<details class="inline-details"><summary class="btn small">Password</summary>'
+                    . only('/mail/user-passwd', '<details class="inline-details"><summary class="btn small">Password</summary>'
                     . '<form method="post" action="/mail/user-passwd">' . csrf_field()
                     . '<input type="hidden" name="domain" value="' . h($d) . '"><input type="hidden" name="email" value="' . h($email) . '">'
                     . '<input type="password" name="password" minlength="10" placeholder="vuota = generata" autocomplete="new-password">'
-                    . '<button class="btn small primary">Imposta</button></form></details>'
+                    . '<button class="btn small primary">Imposta</button></form></details>')
                     . ($active === '1' ? button_form('/mail/user-toggle', $f + ['on' => '0'], 'Disattiva', 'small warn')
                                        : button_form('/mail/user-toggle', $f + ['on' => '1'], 'Attiva', 'small'))
                     . button_form('/mail/user-del', $f, 'Elimina', 'small danger', "Eliminare la casella $email? I messaggi restano su disco.")
@@ -156,31 +164,32 @@ return [
             ]) : '') . '
 <table id="mail-users"><tr><th>Indirizzo</th><th>Occupato</th><th>Quota</th><th>Stato</th><th></th></tr>' . $users . '</table>
 <p class="muted">Quota 0 = illimitata. A casella piena i nuovi messaggi vengono rifiutati e il mittente riceve un avviso.
-Apri una casella per i protocolli e il risponditore automatico.</p></section>
+Apri una casella per i protocolli e il risponditore automatico.</p></section>' . only('/mail/user-add', '
 <section class="card"><h2>Nuova casella</h2>
 <form method="post" action="/mail/user-add" data-busy>' . csrf_field() . '<input type="hidden" name="domain" value="' . h($d) . '">
 <label>Indirizzo <span class="addon"><input name="local" pattern="[a-zA-Z0-9._%+-]+" required><span>@' . h($d) . '</span></span></label>
 <label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <label>Quota MB (0 = illimitata) <input type="number" name="quota" min="0" value="0"></label>
-<button class="btn primary">Crea casella</button></form></section>
+<button class="btn primary">Crea casella</button></form></section>') . '
 </div>
 <div class="grid2 wide-left">
 <section class="card"><h2>Alias e inoltri</h2>
-<table><tr><th>Da</th><th>A</th><th></th></tr>' . $aliases . '</table></section>
+<table><tr><th>Da</th><th>A</th><th></th></tr>' . $aliases . '</table></section>' . only('/mail/alias-add', '
 <section class="card"><h2>Nuovo alias</h2>
 <form method="post" action="/mail/alias-add">' . csrf_field() . '<input type="hidden" name="domain" value="' . h($d) . '">
 <label>Da <span class="addon"><input name="local" placeholder="vuoto = tutti (catch-all)" pattern="[a-zA-Z0-9._%+-]*"><span>@' . h($d) . '</span></span></label>
 <label>A <input type="email" name="destination" required placeholder="destinatario@dominio.it"></label>
-<button class="btn primary">Aggiungi</button></form></section>
+<button class="btn primary">Aggiungi</button></form></section>') . '
 </div>
-<section class="card"><h2>Protocolli del dominio</h2>
+<section class="card"><h2>Protocolli del dominio</h2>' . (!can_do('/mail/domain-protocols') ? '<p>' . h(mail_proto_label($dproto)) . '</p></section>' : '
 <form method="post" action="/mail/domain-protocols" data-busy>' . csrf_field() . '<input type="hidden" name="domain" value="' . h($d) . '">
 <div class="buttons">' . implode(' ', array_map(fn($k, $l) => '<label class="check"><input type="checkbox" name="proto[]" value="' . $k . '"'
                     . (in_array($k, $dproto, true) ? ' checked' : '') . '> ' . h($l) . '</label>', array_keys(MAIL_PROTOCOLS), MAIL_PROTOCOLS)) . '</div>
 <p class="muted">Protocolli con cui le caselle del dominio possono collegarsi. SMTP è l\'invio di posta con utente e password:
 la ricezione è sempre attiva. Nella pagina di ogni casella si possono escludere altri protocolli.</p>
-<button class="btn primary">Salva protocolli</button></form></section>
-<section class="card" id="quota-alerts"><h2>Avvisi di spazio delle caselle</h2>
+<button class="btn primary">Salva protocolli</button></form></section>') . '
+<section class="card" id="quota-alerts"><h2>Avvisi di spazio delle caselle</h2>' . (!can_do('/mail/domain-quota-alerts')
+                    ? '<p>Casella quasi piena: ' . h($qa[0] ?? '80') . '% della quota · casella piena: ' . h($qa[1] ?? '95') . '% <small class="muted">(0 = nessun avviso)</small></p>' : '
 <form method="post" action="/mail/domain-quota-alerts" data-busy>' . csrf_field() . '<input type="hidden" name="domain" value="' . h($d) . '">
 <div class="buttons">
 <label>Casella quasi piena <span class="addon"><input type="number" name="warn" min="0" max="100" class="num" value="' . h($qa[0] ?? '80') . '" required><span>% della quota</span></span></label>
@@ -189,13 +198,13 @@ la ricezione è sempre attiva. Nella pagina di ogni casella si possono escludere
 <p class="muted">Ogni 10 minuti il server controlla lo spazio delle caselle che hanno una quota: quando una casella supera una
 soglia riceve un messaggio di avviso. L\'avviso parte una volta sola e riparte se lo spazio torna sotto la soglia e poi la
 supera di nuovo. 0 = nessun avviso.</p>
-<button class="btn primary">Salva soglie</button></form>'
+<button class="btn primary">Salva soglie</button></form>')
                 . button_form('/mail/quota-notify', ['domain' => $d], 'Controlla ora', 'small') . '</section>
-<section class="card"><h2>Record DNS da pubblicare</h2><pre class="log">' . h(trim(preg_replace('/^\[INFO\].*\R?/m', '', $dns['out'] ?: $dns['err']))) . '</pre></section>
+<section class="card"><h2>Record DNS da pubblicare</h2><pre class="log">' . h(trim(preg_replace('/^\[INFO\].*\R?/m', '', $dns['out'] ?: $dns['err']))) . '</pre></section>' . only('/mail/domain-del', '
 <details class="danger-zone card"><summary>Elimina dominio</summary>
 <p>Elimina il dominio con tutte le caselle, gli alias e la chiave DKIM. I messaggi restano su disco.</p>'
                 . button_form('/mail/domain-del', ['domain' => $d], 'Elimina ' . $d, 'danger', "Eliminare $d con tutte le caselle e gli alias?")
-                . '</details>', ['Posta' => '/mail', $d => '']);
+                . '</details>'), ['Posta' => '/mail', $d => '']);
         },
 
         'POST /mail/domain-quota-alerts' => function () {
@@ -246,6 +255,7 @@ supera di nuovo. 0 = nessun avviso.</p>
                   . ((int)$qn[0] < (int)$qn[1] ? ' <small class="muted">· ora lo spazio è sotto la soglia</small>' : '') . '</dd>'
                 : '';
             // ----- risponditore
+            $canAr = can_do('/mail/autoreply-save');
             $periods = helper_rows(['mail', 'autoreply-list', $e]);
             $rows = ''; $now = null; $next = null;
             foreach ($periods as $p) {
@@ -257,7 +267,7 @@ supera di nuovo. 0 = nessun avviso.</p>
                     'concluso' => '<span class="badge off">concluso</span>'][$state] ?? h($state);
                 $rows .= '<tr><td>' . h(mail_dt_label($st)) . '</td><td>' . h(mail_dt_label($en)) . '</td><td>' . h(MAIL_MODES[$mode] ?? $mode) . '</td>'
                     . '<td class="num">' . h($n) . '</td><td>' . $badge . '</td><td class="actions">'
-                    . '<a class="btn small" href="/mail/user?e=' . h(urlencode($e)) . '&p=' . h($id) . '#autoreply-form">Modifica</a> '
+                    . '<a class="btn small" href="/mail/user?e=' . h(urlencode($e)) . '&p=' . h($id) . '#autoreply-form">' . ($canAr ? 'Modifica' : 'Dettagli') . '</a> '
                     . button_form('/mail/autoreply-del', ['email' => $e, 'id' => $id], 'Elimina', 'small danger', 'Eliminare il periodo dal ' . mail_dt_label($st) . '?')
                     . '</td></tr>';
             }
@@ -322,6 +332,12 @@ Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna
   });
 })();
 </script>';
+            if (!$canAr) {   // sola lettura: solo le risposte del periodo scelto
+                $rulesHtml = implode('', array_map(fn($r) => '<tr><td><code>' . h($r['sender']) . '</code></td><td>' . ($r['subject'] === '' ? '<span class="muted">Re: oggetto originale</span>' : h($r['subject']))
+                    . '</td><td>' . nl2br(h($r['body'])) . '</td></tr>', $f['rules']));
+                $form = $pid === '' ? '' : '<section class="card" id="autoreply-form"><h2>Risposte del periodo dal ' . h(mail_dt_label($f['start'])) . ' al ' . h(mail_dt_label($f['end'])) . '</h2>
+<table class="rules"><tr><th>Mittente</th><th>Oggetto</th><th>Testo della risposta</th></tr>' . $rulesHtml . '</table></section>';
+            }
             page($e, '
 <div class="grid2">
 <section class="card"><h2>Casella</h2><dl>
@@ -329,13 +345,13 @@ Non si risponde a mailing list, messaggi automatici e avvisi di mancata consegna
 <dt>Quota</dt><dd>' . ((int)$u[1] > 0 ? h($u[1]) . ' MB' : 'illimitata') . '</dd>' . $notice . '
 <dt>Protocolli attivi</dt><dd>' . h(mail_proto_label($eff)) . '</dd>
 <dt>Creata</dt><dd>' . h($u[3]) . '</dd></dl>
-<p><a href="/mail/domain?d=' . h(urlencode($d)) . '">← Tutte le caselle di ' . h($d) . '</a></p></section>
+<p><a href="/mail/domain?d=' . h(urlencode($d)) . '">← Tutte le caselle di ' . h($d) . '</a></p></section>' . only('/mail/user-protocols', '
 <section class="card"><h2>Protocolli della casella</h2>
 <form method="post" action="/mail/user-protocols" data-busy>' . csrf_field() . '<input type="hidden" name="email" value="' . h($e) . '">
 <div class="buttons">' . $checks . '</div>
 <p class="muted">Togli la spunta per escludere un protocollo per questa casella. Si possono scegliere solo i protocolli attivi
 nel dominio (<a href="/mail/domain?d=' . h(urlencode($d)) . '">impostali qui</a>). La ricezione della posta resta sempre attiva.</p>
-<button class="btn primary">Salva protocolli</button></form></section></div>
+<button class="btn primary">Salva protocolli</button></form></section>') . '</div>
 <section class="card" id="autoreply"><h2>Risponditore automatico</h2>' . $status
                 . ($rows !== '' ? '<table><tr><th>Inizio</th><th>Fine</th><th>Risponde</th><th class="num">Regole</th><th>Stato</th><th></th></tr>' . $rows . '</table>' : '')
                 . '</section>' . $form,

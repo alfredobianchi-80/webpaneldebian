@@ -490,7 +490,8 @@ Installato da `02-web-stack.sh` (con `INSTALL_PANEL="yes"`), oppure da solo con 
 - Certificato autofirmato valido 10 anni: al primo accesso il browser chiede di accettarlo.
 - Primo utente `PANEL_ADMIN_USER` con password in `/root/.server-setup-secrets`.
   Altri utenti si creano dalla pagina *Utenti pannello* o da riga di comando:
-  `sudo -u panel php /opt/server-panel/bin/panel-user.php add|passwd|del|list <utente>`.
+  `sudo -u panel php /opt/server-panel/bin/panel-user.php add|passwd|del|list <utente>`
+  (`add <utente> --admin` crea un amministratore, `--group=NOME` lo mette in un gruppo; senza opzioni l'utente non ha diritti).
 
 Funzioni:
 
@@ -505,7 +506,7 @@ Funzioni:
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, download (più elementi o cartelle in zip), caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
 | Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
-| Utenti pannello | utenti, cambio password, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
+| Utenti pannello | utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
 
@@ -576,7 +577,7 @@ altre app TOTP). È obbligatoria per tutti gli utenti e riguarda solo il pannell
 - L'ora del server deve essere giusta: `install-panel.sh` controlla la sincronizzazione e, se manca, installa
   `systemd-timesyncd`.
 
-Telefono perso: usa un codice di recupero, oppure fai azzerare l'associazione da un altro utente o dalla console:
+Telefono perso: usa un codice di recupero, oppure fai azzerare l'associazione da un amministratore o dalla console:
 
 ```bash
 sudo bash /opt/server-setup/panel-admin.sh mfa-status                       # stato di tutti gli utenti
@@ -588,6 +589,28 @@ In emergenza, `PANEL_MFA="no"` in `config/server.conf` e `sudo bash panel/instal
 
 Le chiavi delle app sono cifrate nel database con `/etc/server-setup/panel-mfa.key`. Se ripristini il database su un altro
 server serve anche quel file, altrimenti ogni utente va azzerato e deve riassociare l'app.
+
+### Utenti con diritti limitati
+
+Ogni utente ha i diritti dei gruppi di cui fa parte più quelli assegnati direttamente a lui. I diritti si sommano e
+valgono da subito, anche per chi è già collegato. Si gestiscono da *Utenti pannello*, confermando con la propria password
+e il proprio codice.
+
+| Autorizzazione | Che cosa permette |
+|----------------|-------------------|
+| Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
+| Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
+
+- Il gruppo **Amministratori** può fare tutto: non si modifica né si elimina, e deve restare almeno un amministratore.
+  Con l'aggiornamento alla 0.12.0 gli utenti esistenti ne fanno parte. Il gruppo **Sola lettura** è già pronto.
+- Ogni utente ha il proprio **profilo** (il nome in alto a destra): password, app di autenticazione, codici di recupero e diritti.
+  Gli IP senza codice li imposta un amministratore.
+- Le pagine non permesse non compaiono nel menu; se richieste a mano mostrano «Non hai l'autorizzazione» e finiscono nel registro.
+- I diritti valgono solo nel pannello: non dare agli utenti limitati le credenziali di SSH, Webmin o phpMyAdmin.
+- Se nessun amministratore riesce più a entrare: `sudo bash panel-admin.sh make-admin <utente>`. `panel-admin.sh users` elenca i diritti.
+- **Non tornare a una versione precedente alla 0.12.0 con utenti limitati**: quelle versioni non conoscono i diritti e li
+  tratterebbero da amministratori. L'aggiornamento dal pannello lo impedisce; `install-panel.sh` lanciato a mano da una
+  vecchia cartella no: elimina prima quegli utenti.
 
 ### Versione
 
@@ -602,12 +625,18 @@ Ogni sezione è una cartella in `panel/modules/` con un file `module.php` che re
 return [
     'id' => 'backup', 'title' => 'Backup', 'path' => '/backup', 'order' => 40,
     'enabled' => fn() => true,                 // facoltativo: nasconde il modulo se false
+    'access' => ['GET /backup' => 'backup.view', 'POST /backup/run' => 'backup.manage'],
     'routes' => [
         'GET /backup'      => function () { page('Backup', '<p>...</p>'); },
         'POST /backup/run' => function () { run_action('Backup', ['backup-run']); redirect('/backup'); },
     ],
 ];
 ```
+
+`access` dice quale autorizzazione serve per ogni pagina e azione: ciò che manca è riservato agli amministratori. I nomi che
+finiscono con `.view` sono compresi in «Vedere tutte le pagine». Per poter assegnare un'altra autorizzazione (es. `backup.manage`)
+aggiungi una riga a `PERMS` in `panel/app/perms.php`: la casella compare da sola in gruppi e utenti. I pulsanti di `button_form()`
+si nascondono da soli a chi non può usarli; un modulo scritto a mano va racchiuso in `only('/backup/run', '<form ...')`.
 
 Il menu si aggiorna da solo. Se il modulo deve eseguire comandi come root, aggiungi la nuova azione
 in `panel/server-panel-helper`, controllandone gli argomenti, e rilancia `panel/install-panel.sh`.

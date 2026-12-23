@@ -45,6 +45,11 @@ function sys_job_start(string $label, array $args): never {
 
 return [
     'id' => 'system', 'title' => 'Sistema', 'path' => '/system', 'order' => 85,
+    'access' => [
+        'GET /system' => 'system.view', 'GET /system/job' => 'system.view', 'POST /system/update' => 'system.manage',
+        'POST /system/upload' => 'system.manage', 'POST /system/upload-apply' => 'system.manage', 'POST /system/upload-discard' => 'system.manage',
+        'POST /system/pkg-install' => 'system.manage', 'POST /system/mod-enable' => 'system.manage',
+    ],
     'routes' => [
         'GET /system' => function () {
             // ---------------------------------------------- comandi di sistema
@@ -60,10 +65,10 @@ return [
             $cmd = '<h3>Aggiornamento del pannello</h3>
 <dl><dt>Versione installata</dt><dd>' . h($installed) . '</dd>
 <dt>Cartella di origine</dt><dd>' . (($src['source'] ?? '-') !== '-' ? '<code>' . h($src['source']) . '</code>' : '<span class="muted">non registrata</span>') . '</dd>
-<dt>Versione nella cartella</dt><dd>' . h($avail) . ($newer ? ' <span class="badge ok">più recente</span>' : '') . '</dd></dl>
+<dt>Versione nella cartella</dt><dd>' . h($avail) . ($newer ? ' <span class="badge ok">più recente</span>' : '') . '</dd></dl>' . only('/system/update', '
 <p class="muted">Copia i nuovi file nella cartella di origine (la cartella <code>source</code>), poi premi il pulsante:
 viene rilanciato <code>panel/install-panel.sh</code> da quella cartella. Durante l\'aggiornamento il pannello può non
-rispondere per qualche secondo.</p>'
+rispondere per qualche secondo.</p>')
                 . ($problem !== '' ? '<div class="flash warn"><strong>Aggiornamento non disponibile:</strong> ' . h($problem) . '</div>' : '')
                 . ($problem === '' && !$running ? button_form('/system/update', [], $newer ? 'Aggiorna pannello alla ' . $avail : 'Reinstalla pannello', $newer ? 'primary' : '',
                     'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '');
@@ -94,22 +99,22 @@ rispondere per qualche secondo.</p>'
 <dt>Cartella di origine</dt><dd><code>' . h($sum['source'] ?? '-') . '</code></dd></dl>
 <details><summary>File nuovi o cambiati: ' . count($sum['file']) . '</summary><ul class="files">' . ($files ?: '<li class="muted">nessuno</li>') . '</ul></details>'
                     . ($uprob !== '' ? '<div class="flash warn"><strong>Aggiornamento non possibile:</strong> ' . h($uprob) . '</div>' : '')
-                    . '<form method="post" action="/system/upload-apply" data-busy data-confirm="Applicare l\'aggiornamento? I file della cartella di origine vengono sostituiti (ne viene salvata una copia).">' . csrf_field() . '
+                    . only('/system/upload-apply', '<form method="post" action="/system/upload-apply" data-busy data-confirm="Applicare l\'aggiornamento? I file della cartella di origine vengono sostituiti (ne viene salvata una copia).">' . csrf_field() . '
 <h4>Script da rilanciare</h4>' . ($steps !== '' ? '<div class="stack">' . $steps . '</div>' : '<p class="muted">Nessun componente installato oltre al pannello.</p>') . '
 <p class="muted">Sono proposti gli script cambiati dei componenti installati: aggiornano configurazione e database del
 componente. Lo script 01 (SSH e firewall) non viene mai rilanciato da qui. Alla fine viene sempre aggiornato il pannello.
 Prima di copiare i file viene salvata una copia della cartella di origine in <code>/var/backups/server-setup</code>
 (ultime 10); <code>config/server.conf</code> non viene mai toccato.</p>
-<div class="buttons"><button class="btn primary"' . ($running || $uprob !== '' ? ' disabled' : '') . '>Applica aggiornamento</button></div></form>'
+<div class="buttons"><button class="btn primary"' . ($running || $uprob !== '' ? ' disabled' : '') . '>Applica aggiornamento</button></div></form>')
                     . button_form('/system/upload-discard', [], 'Scarta lo zip', 'small', 'Scartare lo zip caricato?') . '</div>';
             } else {
-                $zipBox = '<div class="subsection" id="upload"><h3>Aggiornamento da file zip</h3>
+                $zipBox = only('/system/upload', '<div class="subsection" id="upload"><h3>Aggiornamento da file zip</h3>
 <form method="post" action="/system/upload" enctype="multipart/form-data" data-busy>' . csrf_field() . '
 <label>File zip con i file di origine <input type="file" name="zip" accept=".zip,application/zip" required></label>
 <p class="muted">Comprimi la cartella <code>source</code> (o il suo contenuto) e caricala qui, al massimo 64 MB. Lo zip viene
 controllato e scompattato in un\'area di prova: prima di applicarlo vedi la versione, i file cambiati e gli script che
 verranno rilanciati.</p>
-<button class="btn primary"' . ($running ? ' disabled' : '') . '>Carica e controlla</button></form></div>';
+<button class="btn primary"' . ($running ? ' disabled' : '') . '>Carica e controlla</button></form></div>');
             }
 
             $jobBox = '';
@@ -164,7 +169,7 @@ La dimensione è quella stimata da MariaDB (dati e indici).</p>') . '</section>'
                     $p = substr($fix, 4);
                     if (preg_match(SYS_RE_PKG, $p)) {
                         $pkgs[] = $p;
-                        $sel = '<input type="checkbox" name="pkg[]" value="' . h($p) . '" form="pkg-form" data-pkg="' . h($p) . '" aria-label="' . h($p) . '">';
+                        $sel = only('/system/pkg-install', '<input type="checkbox" name="pkg[]" value="' . h($p) . '" form="pkg-form" data-pkg="' . h($p) . '" aria-label="' . h($p) . '">');
                         $act = '<code>' . h($p) . '</code>';
                     }
                 } elseif (str_starts_with($fix, 'phpenmod:')) {
@@ -181,11 +186,11 @@ La dimensione è quella stimata da MariaDB (dati e indici).</p>') . '</section>'
             $modBox = '<section class="card" id="modules"><h2>Siti web: moduli mancanti</h2>'
                 . ($mrows === ''
                     ? '<p class="muted">Nessun modulo mancante. I moduli richiesti si indicano nella scheda di ogni sito («Moduli richiesti dal sito»).</p>'
-                    : '<table><tr><th></th><th>Tipo</th><th>Modulo</th><th>Stato</th><th>Richiesto da</th><th>Pacchetto / azione</th></tr>' . $mrows . '</table>
+                    : '<table><tr><th></th><th>Tipo</th><th>Modulo</th><th>Stato</th><th>Richiesto da</th><th>Pacchetto / azione</th></tr>' . $mrows . '</table>' . only('/system/pkg-install', '
 <p class="muted">Seleziona i pacchetti da installare (finiscono nel campo qui sotto) oppure scrivili a mano, separati da spazio.
 Sono ammessi solo pacchetti di moduli: <code>phpX.Y-nome</code> e <code>libapache2-mod-nome</code>. Dopo l\'installazione
-PHP-FPM e Apache vengono ricaricati.</p>')
-                . '<form method="post" action="/system/pkg-install" id="pkg-form" data-busy>' . csrf_field() . '
+PHP-FPM e Apache vengono ricaricati.</p>'))
+                . only('/system/pkg-install', '<form method="post" action="/system/pkg-install" id="pkg-form" data-busy>' . csrf_field() . '
 <div class="row"><label>Pacchetti da installare <input name="pkgs" id="pkgs" placeholder="es. php8.4-intl php8.4-redis" autocomplete="off"></label></div>
 <button class="btn primary"' . ($running ? ' disabled' : '') . '>Installa</button></form>
 <script nonce="' . csp_nonce() . '">
@@ -197,7 +202,7 @@ document.querySelectorAll("input[data-pkg]").forEach(function (c) {
     f.value = l.join(" ");
   });
 });
-</script></section>';
+</script>') . '</section>';
 
             page('Sistema', '<section class="card" id="commands"><h2>Comandi di sistema</h2>' . $cmd . $zipBox . $jobBox . '</section>' . $dbBox . $modBox . '<p class="muted">Altre sezioni verranno aggiunte qui.</p>');
         },

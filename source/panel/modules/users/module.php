@@ -73,13 +73,135 @@ function confirm_check(string $back): void {
     redirect($back);
 }
 
-/** Utente indicato dal modulo o dall'indirizzo; se non esiste torna all'elenco */
+function is_me(array $u): bool { return (int)$u['id'] === (int)($_SESSION['uid'] ?? 0); }
+/** Utente indicato dal modulo o dall'indirizzo: il proprio, oppure uno qualsiasi per gli amministratori */
 function card_user(string $name): array {
     $u = db_row('SELECT * FROM users WHERE username=?', [$name]);
+    if ((!$u || !is_me($u)) && !can('users.manage')) deny();
     if (!$u) { flash('error', 'Utente non trovato.'); redirect('/users'); }
     return $u;
 }
-function card_url(array $u): string { return '/users/view?u=' . rawurlencode($u['username']); }
+function card_url(array $u): string { return is_me($u) ? '/profile' : '/users/view?u=' . rawurlencode($u['username']); }
+/** Percorso in alto: «Utenti pannello» solo a chi può aprirla */
+function card_crumbs(array $u, array $more = []): array {
+    return (can('users.manage') ? ['Utenti pannello' => '/users'] : []) + [is_me($u) ? 'Il tuo profilo' : $u['username'] => $more ? card_url($u) : ''] + $more;
+}
+/** Utente di un'associazione avviata dalla scheda; ricontrolla che si possa ancora agire su di lui */
+function enroll_card_user(): array {
+    $u = enroll_target();
+    if (!$u) { flash('error', 'Associazione scaduta: ricomincia.'); redirect('/profile'); }
+    return card_user($u['username']);
+}
+
+/** Caselle dei gruppi e delle autorizzazioni dirette */
+function rights_fields(array $groups, array $perms, bool $lockAdmin = false): string {
+    $g = '';
+    foreach (db()->query('SELECT * FROM panel_groups ORDER BY builtin DESC, name')->fetchAll() as $x) {
+        $lock = $lockAdmin && (int)$x['builtin'] === 1;
+        $g .= '<label class="check"><input type="checkbox" name="groups[]" value="' . (int)$x['id'] . '"' . (in_array((int)$x['id'], $groups, true) ? ' checked' : '')
+            . ($lock ? ' disabled' : '') . '><span>' . h($x['name']) . '<small>' . h($x['description']) . ($lock ? ' · non puoi toglierlo a te stesso' : '') . '</small></span></label>';
+    }
+    return '<div class="perms"><h3>Gruppi</h3>' . $g . '<h3>Autorizzazioni date solo a questo utente</h3>' . perm_fields($perms) . '</div>';
+}
+function perm_fields(array $perms): string {
+    $p = '';
+    foreach (PERMS as $k => [$title, $desc]) {
+        $p .= '<label class="check"><input type="checkbox" name="perms[]" value="' . h($k) . '"' . (in_array($k, $perms, true) ? ' checked' : '')
+            . '><span>' . h($title) . '<small>' . h($desc) . '</small></span></label>';
+    }
+    return $p;
+}
+function rights_post(): array {
+    return [array_values(array_unique(array_map('intval', (array)($_POST['groups'] ?? [])))),
+            array_values(array_intersect(array_keys(PERMS), array_map('strval', (array)($_POST['perms'] ?? []))))];
+}
+/** Che cosa può fare un utente e da dove arriva ogni diritto */
+function rights_summary(int $uid): string {
+    $p = perms_of($uid);
+    if (isset($p['*'])) return '<p>Amministratore: può fare tutto.</p>';
+    if (!$p) return '<div class="flash warn"><strong>Nessuna autorizzazione.</strong> ' . ($uid === (int)$_SESSION['uid']
+        ? 'Chiedi a un amministratore del pannello di assegnartele.' : 'L\'utente può entrare, ma vede solo il proprio profilo.') . '</div>';
+    $l = '';
+    foreach (PERMS as $k => [$title, $desc]) if (isset($p[$k])) {
+        $src = array_map(fn($s) => $s === '' ? 'assegnata all\'utente' : 'gruppo ' . $s, $p[$k]);
+        $l .= '<li><b>' . h($title) . '</b>: ' . h($desc) . ' <small class="muted">(' . h(implode(', ', $src)) . ')</small></li>';
+    }
+    return '<ul>' . $l . '</ul>';
+}
+function user_groups(int $uid): array {
+    $st = db()->prepare('SELECT group_id FROM group_members WHERE user_id=?'); $st->execute([$uid]);
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+}
+function user_direct(int $uid): array {
+    $st = db()->prepare('SELECT perm FROM user_perms WHERE user_id=?'); $st->execute([$uid]);
+    return $st->fetchAll(PDO::FETCH_COLUMN);
+}
+function group_param(): array {
+    $g = db_row('SELECT * FROM panel_groups WHERE id=?', [(int)($_POST['id'] ?? $_GET['id'] ?? 0)]);
+    if (!$g) { flash('error', 'Gruppo non trovato.'); redirect('/users#groups'); }
+    return $g;
+}
+/** Nome e descrizione di un gruppo dal modulo; null dopo aver mostrato l'errore */
+function group_post(): ?array {
+    $n = preg_replace('/\s+/u', ' ', post('name')) ?? ''; $d = mb_substr(preg_replace('/\s+/u', ' ', post('description')) ?? '', 0, 200);
+    if (!preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,39}$/u', $n)) {
+        flash('error', 'Nome del gruppo non valido: da 2 a 40 lettere, numeri, spazi, punti o trattini.'); return null;
+    }
+    return [$n, $d];
+}
+function save_group_perms(int $id, array $perms): void {
+    db()->prepare('DELETE FROM group_perms WHERE group_id=?')->execute([$id]);
+    $st = db()->prepare('INSERT INTO group_perms (group_id, perm) VALUES (?,?)');
+    foreach ($perms as $p) $st->execute([$id, $p]);
+}
+
+/** Scheda di un utente: è anche la pagina «Il tuo profilo» */
+function user_card(array $u): void {
+    $me = is_me($u);
+    $admin = can('users.manage');
+    $uid = (int)$u['id'];
+    $has = $u['mfa_secret'] !== null;
+    $ips = $_SESSION['form_ips'] ?? str_replace(' ', "\n", $u['trusted_ips']);
+    unset($_SESSION['form_ips']);
+    $hidden = csrf_field() . '<input type="hidden" name="username" value="' . h($u['username']) . '">';
+    $left = mfa_recovery_left($uid);
+    $rights = '<section class="card" id="rights"><h2>Diritti</h2>' . rights_summary($uid)
+        . ($admin ? '<form method="post" action="/users/rights">' . $hidden . rights_fields(user_groups($uid), user_direct($uid), $me)
+            . '<p class="muted">I diritti si sommano e valgono da subito, anche per chi è già collegato.</p>' . confirm_fields() . '<button class="btn primary">Salva diritti</button></form>' : '') . '</section>';
+    $password = !$me ? '' : '<section class="card"><h2>Cambia la tua password</h2>
+<form method="post" action="/users/password">' . csrf_field() . '
+<label>Password attuale <input type="password" name="current" required autocomplete="current-password"></label>
+<label>Nuova password (min. 10 caratteri) <input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
+<button class="btn primary">Aggiorna</button></form></section>';
+    page($me ? 'Il tuo profilo' : 'Utente ' . $u['username'], (mfa_on() ? '' : MFA_OFF_NOTE) . '
+<div class="grid2">
+<div><section class="card"><h2>App di autenticazione</h2>
+<dl>' . ($me ? '<dt>Utente</dt><dd>' . h($u['username']) . '</dd>' : '') . '<dt>Stato</dt><dd>' . badge($has, 'associata', 'da associare') . '</dd>'
+. ($has ? '<dt>Associata il</dt><dd>' . h($u['mfa_since']) . ' UTC</dd><dt>Codici di recupero</dt><dd>' . $left . ' rimasti'
+    . ($left < 3 ? ' <span class="badge off">creane di nuovi</span>' : '') . '</dd>' : '') . '
+<dt>Ultimo accesso</dt><dd>' . h($u['last_login'] ?? '-') . '</dd></dl>'
+. ($me ? '' : '<p class="muted">Associa l\'app solo con ' . h($u['username']) . ' presente: chi vede il codice QR può copiarlo. Altrimenti lo farà al prossimo accesso.</p>') . '
+<form method="post" action="/users/mfa/start">' . $hidden . confirm_fields() . '
+<div class="buttons"><button class="btn primary">' . ($has ? 'Sostituisci app' : 'Associa app') . '</button>'
+. ($has ? '<button class="btn" formaction="/users/mfa/recovery">Nuovi codici di recupero</button>'
+    . only('/users/mfa/reset', '<button class="btn danger" formaction="/users/mfa/reset">Azzera associazione</button>') : '') . '</div>'
+. ($has && $admin ? '<p class="muted">«Azzera associazione» toglie app e codici di recupero e chiude le sessioni aperte: al prossimo accesso andrà associata di nuovo.</p>' : '') . '</form></section>
+<section class="card"><h2>IP senza codice</h2>
+<p>Da questi indirizzi basta la password.' . ($admin ? ' Indica solo indirizzi fissi e, se puoi, singoli computer: da qui l\'account è meno protetto.' : ' Li imposta un amministratore.') . '</p>'
+. ($admin ? '<form method="post" action="/users/mfa/ips">' . $hidden . '
+<label>IP o reti, uno per riga <textarea name="ips" id="mfa-ips" rows="5" placeholder="192.168.1.10&#10;192.168.1.0/28">' . h($ips) . '</textarea></label>
+<p><button type="button" class="btn small" id="add-ip" data-ip="' . h(client_ip()) . '">Aggiungi il mio IP attuale (' . h(client_ip()) . ')</button></p>'
+. confirm_fields() . '<button class="btn primary">Salva</button></form>
+<script nonce="' . csp_nonce() . '">
+document.getElementById("add-ip").addEventListener("click", function () {
+  var t = document.getElementById("mfa-ips"), ip = this.getAttribute("data-ip"), l = t.value.split(/\s+/).filter(Boolean);
+  if (l.indexOf(ip) < 0) l.push(ip);
+  t.value = l.join("\n");
+});
+</script>' : ($u['trusted_ips'] === '' ? '<p class="muted">Nessuno: il codice serve sempre.</p>' : '<p><code>' . h($u['trusted_ips']) . '</code></p>')) . '</section></div>
+<div>' . $rights . $password . '</div>
+</div>', card_crumbs($u));
+}
 
 function show_recovery(array $u, array $codes): never {
     $_SESSION['recovery_show'] = ['user' => $u['username'], 'codes' => $codes];
@@ -90,6 +212,16 @@ const MFA_OFF_NOTE = '<div class="flash warn"><strong>L\'autenticazione a due fa
 
 return [
     'id' => 'users', 'title' => 'Utenti pannello', 'path' => '/users', 'order' => 90,
+    'access' => [
+        'GET /login' => 'public', 'POST /login' => 'public', 'GET /login/code' => 'public', 'POST /login/code' => 'public',
+        'GET /login/setup' => 'public', 'POST /login/setup' => 'public', 'POST /login/later' => 'public', 'POST /login/cancel' => 'public',
+        'GET /mfa/qr' => 'public', 'POST /logout' => 'self', 'GET /users' => 'users.manage', 'GET /users/view' => 'users.manage',
+        'GET /profile' => 'self', 'POST /users/mfa/start' => 'self', 'GET /users/mfa/setup' => 'self', 'POST /users/mfa/confirm' => 'self',
+        'POST /users/mfa/recovery' => 'self', 'POST /users/mfa/reset' => 'users.manage', 'POST /users/mfa/ips' => 'users.manage',
+        'GET /users/recovery' => 'self', 'POST /users/add' => 'users.manage', 'POST /users/delete' => 'users.manage',
+        'POST /users/password' => 'self', 'POST /users/rights' => 'users.manage', 'GET /users/group/new' => 'users.manage',
+        'GET /users/group' => 'users.manage', 'POST /users/group/save' => 'users.manage', 'POST /users/group/delete' => 'users.manage',
+    ],
     'routes' => [
         'GET /login' => function () {
             if (current_user()) redirect('/');
@@ -159,7 +291,7 @@ return [
             $u = pending_user();
             if (!$u || $u['mfa_secret'] !== null || !mfa_ip_trusted($u, client_ip())) redirect('/login');
             complete_login($u, 'ip');
-            flash('warn', 'Non hai ancora associato un\'app di autenticazione: da un altro indirizzo IP sarà obbligatorio. Puoi farlo dalla tua scheda in «Utenti pannello».');
+            flash('warn', 'Non hai ancora associato un\'app di autenticazione: da un altro indirizzo IP sarà obbligatorio. Puoi farlo dal tuo profilo (il tuo nome in alto a destra).');
             redirect('/');
         },
         'POST /login/cancel' => function () {
@@ -188,9 +320,16 @@ return [
                 $me = $u['username'] === current_user();
                 $rows .= '<tr><td><a href="' . h(card_url($u)) . '">' . h($u['username']) . '</a>' . ($me ? ' <span class="badge">tu</span>' : '') . '</td><td>' . h($u['created'])
                     . '</td><td>' . h($u['last_login'] ?? '-') . '</td><td>' . badge($u['mfa_secret'] !== null, 'associata', 'da associare')
-                    . ($u['trusted_ips'] !== '' ? ' <small>con IP senza codice</small>' : '') . '</td><td class="actions">'
+                    . ($u['trusted_ips'] !== '' ? ' <small>con IP senza codice</small>' : '') . '</td><td>' . h(rights_label((int)$u['id'])) . '</td><td class="actions">'
                     . ($me ? '' : button_form('/users/delete', ['username' => $u['username']], 'Elimina', 'danger', 'Eliminare l\'utente ' . $u['username'] . '?'))
                     . '</td></tr>';
+            }
+            $groups = '';
+            foreach (db()->query('SELECT g.*, (SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id) AS n FROM panel_groups g ORDER BY g.builtin DESC, g.name')->fetchAll() as $g) {
+                $st = db()->prepare('SELECT perm FROM group_perms WHERE group_id=?'); $st->execute([$g['id']]);
+                $pl = array_map(fn($p) => $p === '*' ? 'Tutto' : (PERMS[$p][0] ?? ''), $st->fetchAll(PDO::FETCH_COLUMN));
+                $groups .= '<tr><td><a href="/users/group?id=' . (int)$g['id'] . '"><b>' . h($g['name']) . '</b></a><br><small>' . h($g['description']) . '</small></td><td>'
+                    . (h(implode(', ', array_filter($pl))) ?: '<span class="muted">nessuna</span>') . '</td><td class="num">' . (int)$g['n'] . '</td></tr>';
             }
             $log = '';
             foreach (db()->query('SELECT * FROM audit ORDER BY id DESC LIMIT 50') as $a) {
@@ -200,58 +339,27 @@ return [
             page('Utenti pannello', (mfa_on() ? '' : MFA_OFF_NOTE) . '
 <div class="grid2 wide-left">
 <section class="card"><h2>Utenti</h2>
-<table><tr><th>Utente</th><th>Creato</th><th>Ultimo accesso</th><th>App MFA</th><th></th></tr>' . $rows . '</table></section>
+<table><tr><th>Utente</th><th>Creato</th><th>Ultimo accesso</th><th>App MFA</th><th>Diritti</th><th></th></tr>' . $rows . '</table></section>
 <section class="card"><h2>Nuovo utente</h2>
 <form method="post" action="/users/add">' . csrf_field() . '
 <label>Utente <input name="username" pattern="[a-zA-Z0-9._-]{3,32}" required></label>
 <label>Password (min. 10 caratteri) <input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
+' . rights_fields([], []) . confirm_fields() . '
 <button class="btn primary">Crea</button></form>
-<h2>Cambia la tua password</h2>
-<form method="post" action="/users/password">' . csrf_field() . '
-<label>Password attuale <input type="password" name="current" required autocomplete="current-password"></label>
-<label>Nuova password <input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
-<button class="btn">Aggiorna</button></form></section>
+<p class="muted">La tua password si cambia dal <a href="/profile">tuo profilo</a>.</p></section>
 </div>
+<section class="card" id="groups"><h2>Gruppi</h2>
+<table><tr><th>Gruppo</th><th>Autorizzazioni</th><th class="num">Utenti</th></tr>' . $groups . '</table>
+<p class="muted">Un utente può stare in più gruppi: i diritti si sommano.</p>
+<p><a class="btn" href="/users/group/new">Nuovo gruppo</a></p></section>
 <section class="card"><h2>Ultime operazioni</h2>
 <table><tr><th>Quando</th><th>Utente</th><th>IP</th><th>Azione</th><th>Dettagli</th><th>Esito</th></tr>' . $log . '</table></section>');
         },
         // --------------------------------------------- scheda utente --
         'GET /users/view' => function () {
-            $u = card_user(get('u'));
-            $me = $u['username'] === current_user();
-            $has = $u['mfa_secret'] !== null;
-            $ips = $_SESSION['form_ips'] ?? str_replace(' ', "\n", $u['trusted_ips']);
-            unset($_SESSION['form_ips']);
-            $hidden = csrf_field() . '<input type="hidden" name="username" value="' . h($u['username']) . '">';
-            $left = mfa_recovery_left((int)$u['id']);
-            page('Utente ' . $u['username'], (mfa_on() ? '' : MFA_OFF_NOTE) . '
-<div class="grid2">
-<section class="card"><h2>App di autenticazione</h2>
-<dl><dt>Stato</dt><dd>' . badge($has, 'associata', 'da associare') . '</dd>'
-. ($has ? '<dt>Associata il</dt><dd>' . h($u['mfa_since']) . ' UTC</dd><dt>Codici di recupero</dt><dd>' . $left . ' rimasti'
-    . ($left < 3 ? ' <span class="badge off">creane di nuovi</span>' : '') . '</dd>' : '') . '
-<dt>Ultimo accesso</dt><dd>' . h($u['last_login'] ?? '-') . '</dd></dl>'
-. ($me ? '' : '<p class="muted">Associa l\'app solo con ' . h($u['username']) . ' presente: chi vede il codice QR può copiarlo. Altrimenti lo farà al prossimo accesso.</p>') . '
-<form method="post" action="/users/mfa/start">' . $hidden . confirm_fields() . '
-<div class="buttons"><button class="btn primary">' . ($has ? 'Sostituisci app' : 'Associa app') . '</button>'
-. ($has ? '<button class="btn" formaction="/users/mfa/recovery">Nuovi codici di recupero</button>
-<button class="btn danger" formaction="/users/mfa/reset">Azzera associazione</button>' : '') . '</div>'
-. ($has ? '<p class="muted">«Azzera associazione» toglie app e codici di recupero e chiude le sessioni aperte: al prossimo accesso andrà associata di nuovo.</p>' : '') . '</form></section>
-<section class="card"><h2>IP senza codice</h2>
-<p>Da questi indirizzi basta la password. Indica solo indirizzi fissi e, se puoi, singoli computer: da qui l\'account è meno protetto.</p>
-<form method="post" action="/users/mfa/ips">' . $hidden . '
-<label>IP o reti, uno per riga <textarea name="ips" id="mfa-ips" rows="5" placeholder="192.168.1.10&#10;192.168.1.0/28">' . h($ips) . '</textarea></label>
-<p><button type="button" class="btn small" id="add-ip" data-ip="' . h(client_ip()) . '">Aggiungi il mio IP attuale (' . h(client_ip()) . ')</button></p>'
-. confirm_fields() . '<button class="btn primary">Salva</button></form></section>
-</div>
-<script nonce="' . csp_nonce() . '">
-document.getElementById("add-ip").addEventListener("click", function () {
-  var t = document.getElementById("mfa-ips"), ip = this.getAttribute("data-ip"), l = t.value.split(/\s+/).filter(Boolean);
-  if (l.indexOf(ip) < 0) l.push(ip);
-  t.value = l.join("\n");
-});
-</script>', ['Utenti pannello' => '/users', $u['username'] => '']);
+            user_card(card_user(get('u')));
         },
+        'GET /profile' => function () { user_card(current_row()); },
         'POST /users/mfa/start' => function () {
             $u = card_user(post('username'));
             confirm_check(card_url($u));
@@ -259,16 +367,14 @@ document.getElementById("add-ip").addEventListener("click", function () {
             redirect('/users/mfa/setup');
         },
         'GET /users/mfa/setup' => function () {
-            $u = enroll_target();
-            if (!$u) { flash('error', 'Associazione scaduta: ricomincia.'); redirect('/users'); }
+            $u = enroll_card_user();
             page('Associa un\'app a ' . $u['username'], '<div class="card narrow">'
                 . ($u['mfa_secret'] !== null ? '<p>L\'app attuale resta valida finché non confermi quella nuova.</p>' : '')
                 . enroll_form($u, '/users/mfa/confirm') . '<p><a class="btn small" href="' . h(card_url($u)) . '">Annulla</a></p></div>',
-                ['Utenti pannello' => '/users', $u['username'] => card_url($u), 'App' => '']);
+                card_crumbs($u, ['App' => '']));
         },
         'POST /users/mfa/confirm' => function () {
-            $u = enroll_target();
-            if (!$u) { flash('error', 'Associazione scaduta: ricomincia.'); redirect('/users'); }
+            $u = enroll_card_user();
             $codes = enroll_finish($u, false);
             if ($codes === null) redirect('/users/mfa/setup');
             unset($_SESSION['enroll']);
@@ -309,7 +415,7 @@ document.getElementById("add-ip").addEventListener("click", function () {
         'GET /users/recovery' => function () {
             $r = $_SESSION['recovery_show'] ?? null;
             unset($_SESSION['recovery_show']);
-            if (!$r) { flash('warn', 'I codici di recupero si vedono una volta sola. Se non li hai salvati, creane di nuovi dalla scheda dell\'utente.'); redirect('/users'); }
+            if (!$r) { flash('warn', 'I codici di recupero si vedono una volta sola. Se non li hai salvati, creane di nuovi dalla scheda dell\'utente.'); redirect('/profile'); }
             header('Cache-Control: no-store');
             page('Codici di recupero di ' . $r['user'], '<div class="card narrow">
 <p><strong>Salvali adesso: non verranno più mostrati.</strong> Servono per entrare senza il telefono e ognuno vale una volta sola. I codici precedenti non valgono più.</p>
@@ -323,14 +429,18 @@ document.getElementById("copy").addEventListener("click", function () {
 </script>');
         },
         'POST /users/add' => function () {
+            confirm_check('/users');
+            [$groups, $perms] = rights_post();
             $u = post('username'); $p = (string)($_POST['password'] ?? '');
             if (!preg_match('/^[a-zA-Z0-9._-]{3,32}$/', $u) || strlen($p) < 10) {
                 flash('error', 'Nome utente o password non validi.');
             } else {
                 try {
                     db()->prepare('INSERT INTO users (username, password) VALUES (?,?)')->execute([$u, password_hash($p, PASSWORD_DEFAULT)]);
-                    audit('panel-user-add', $u, true);
-                    flash('ok', "Utente $u creato.");
+                    $id = (int)db_value('SELECT id FROM users WHERE username=?', [$u]);
+                    set_user_rights($id, $groups, $perms);
+                    audit('panel-user-add', $u . ': ' . rights_label($id), true);
+                    flash('ok', "Utente $u creato. Diritti: " . rights_label($id) . '.');
                 } catch (PDOException $e) {
                     flash('error', "L'utente $u esiste già.");
                 }
@@ -340,9 +450,9 @@ document.getElementById("copy").addEventListener("click", function () {
         'POST /users/delete' => function () {
             $u = post('username');
             if ($u !== current_user()) {
-                delete_user($u);
-                audit('panel-user-del', $u, true);
-                flash('ok', "Utente $u eliminato.");
+                $ok = delete_user($u);
+                audit('panel-user-del', $u, $ok);
+                flash($ok ? 'ok' : 'error', $ok ? "Utente $u eliminato." : "$u è l'ultimo amministratore: non si può eliminare.");
             }
             redirect('/users');
         },
@@ -360,7 +470,88 @@ document.getElementById("copy").addEventListener("click", function () {
                 audit('panel-password', current_user(), true);
                 flash('ok', 'Password aggiornata. Le altre sessioni aperte con il tuo utente sono state chiuse.');
             }
-            redirect('/users');
+            redirect('/profile');
+        },
+        // ---------------------------------------------- diritti e gruppi --
+        'POST /users/rights' => function () {
+            $u = card_user(post('username'));
+            confirm_check(card_url($u));
+            [$groups, $perms] = rights_post();
+            // Nessuno toglie l'amministrazione a sé stesso: la casella è bloccata e qui viene riaggiunta
+            if (is_me($u)) $groups[] = admin_group_id();
+            $before = rights_label((int)$u['id']);
+            $ok = set_user_rights((int)$u['id'], $groups, $perms);
+            audit('panel-rights', $u['username'] . ': ' . $before . ' → ' . rights_label((int)$u['id']), $ok);
+            flash($ok ? 'ok' : 'error', $ok ? 'Diritti di ' . $u['username'] . ' salvati: ' . rights_label((int)$u['id']) . '.'
+                : $u['username'] . ' è l\'ultimo amministratore: deve restare nel gruppo ' . ADMIN_GROUP . '.');
+            redirect(card_url($u) . '#rights');
+        },
+        'GET /users/group/new' => function () {
+            $d = ($_SESSION['group_draft'] ?? []) + ['name' => '', 'description' => '', 'perms' => []];
+            unset($_SESSION['group_draft']);
+            page('Nuovo gruppo', '<form method="post" action="/users/group/save" class="card narrow">' . csrf_field() . '
+<label>Nome <input name="name" maxlength="40" required value="' . h($d['name']) . '"></label>
+<label>Descrizione <input name="description" maxlength="200" value="' . h($d['description']) . '"></label>
+<div class="perms"><h3>Autorizzazioni</h3>' . perm_fields($d['perms']) . '</div>' . confirm_fields() . '<button class="btn primary">Crea gruppo</button></form>',
+                ['Utenti pannello' => '/users', 'Nuovo gruppo' => '']);
+        },
+        'GET /users/group' => function () {
+            $g = group_param(); $id = (int)$g['id'];
+            $st = db()->prepare('SELECT u.id, u.username FROM group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY u.username'); $st->execute([$id]);
+            $users = $st->fetchAll();
+            $list = implode(', ', array_map(fn($u) => '<a href="' . h(card_url($u)) . '">' . h($u['username']) . '</a>', $users));
+            $st = db()->prepare('SELECT perm FROM group_perms WHERE group_id=?'); $st->execute([$id]);
+            $perms = $st->fetchAll(PDO::FETCH_COLUMN);
+            $hidden = csrf_field() . '<input type="hidden" name="id" value="' . $id . '">';
+            page('Gruppo ' . $g['name'], '<div class="grid2">
+<section class="card"><h2>Autorizzazioni</h2>' . ((int)$g['builtin'] === 1 ? '<p>' . h($g['description']) . '. Questo gruppo non si può modificare né eliminare.</p>' : '
+<form method="post" action="/users/group/save">' . $hidden . '
+<label>Nome <input name="name" maxlength="40" required value="' . h($g['name']) . '"></label>
+<label>Descrizione <input name="description" maxlength="200" value="' . h($g['description']) . '"></label>
+<div class="perms">' . perm_fields($perms) . '</div>' . confirm_fields() . '<button class="btn primary">Salva</button></form>') . '</section>
+<section class="card"><h2>Utenti del gruppo</h2><p>' . ($list ?: '<span class="muted">Nessuno.</span>') . '</p>
+<p class="muted">Per aggiungere o togliere un utente apri la sua scheda.</p>' . ((int)$g['builtin'] === 1 ? '' : '
+<details class="danger-zone"><summary>Elimina gruppo</summary><form method="post" action="/users/group/delete">' . $hidden
+                . '<p>' . ($users ? 'Questi utenti perderanno le autorizzazioni del gruppo: <b>' . h(implode(', ', array_column($users, 'username'))) . '</b>.' : 'Nessun utente fa parte di questo gruppo.') . '</p>'
+                . confirm_fields() . '<button class="btn danger">Elimina ' . h($g['name']) . '</button></form></details>') . '</section></div>',
+                ['Utenti pannello' => '/users', $g['name'] => '']);
+        },
+        'POST /users/group/save' => function () {
+            $new = post('id') === '';
+            $g = $new ? null : group_param();
+            $back = $new ? '/users/group/new' : '/users/group?id=' . (int)$g['id'];
+            [, $perms] = rights_post();
+            if ($new) $_SESSION['group_draft'] = ['name' => mb_substr(post('name'), 0, 40), 'description' => mb_substr(post('description'), 0, 200), 'perms' => $perms];
+            confirm_check($back);
+            if ($g && (int)$g['builtin'] === 1) { flash('error', 'Questo gruppo non si può modificare.'); redirect($back); }
+            if (($d = group_post()) === null) redirect($back);
+            db()->exec('BEGIN IMMEDIATE');
+            try {
+                if ($new) db()->prepare('INSERT INTO panel_groups (name, description) VALUES (?,?)')->execute($d);
+                else db()->prepare('UPDATE panel_groups SET name=?, description=? WHERE id=?')->execute([$d[0], $d[1], $g['id']]);
+                $id = $new ? (int)db()->lastInsertId() : (int)$g['id'];
+                save_group_perms($id, $perms);
+                db()->exec('COMMIT');
+            } catch (PDOException $e) {
+                db()->exec('ROLLBACK');
+                flash('error', 'Gruppo non salvato: esiste già un gruppo con questo nome.');
+                redirect($back);
+            }
+            unset($_SESSION['group_draft']);
+            audit('panel-group', $d[0] . ': ' . (implode(', ', array_map(fn($p) => PERMS[$p][0], $perms)) ?: 'nessuna autorizzazione'), true);
+            flash('ok', 'Gruppo ' . $d[0] . ($new ? ' creato.' : ' salvato.'));
+            redirect('/users/group?id=' . $id);
+        },
+        'POST /users/group/delete' => function () {
+            $g = group_param();
+            confirm_check('/users/group?id=' . (int)$g['id']);
+            if ((int)$g['builtin'] === 1) { flash('error', 'Questo gruppo non si può eliminare.'); redirect('/users#groups'); }
+            db()->exec('BEGIN IMMEDIATE');
+            foreach (['group_members WHERE group_id', 'group_perms WHERE group_id', 'panel_groups WHERE id'] as $t) db()->prepare("DELETE FROM $t=?")->execute([$g['id']]);
+            db()->exec('COMMIT');
+            audit('panel-group-del', $g['name'], true);
+            flash('ok', 'Gruppo ' . $g['name'] . ' eliminato.');
+            redirect('/users#groups');
         },
     ],
 ];

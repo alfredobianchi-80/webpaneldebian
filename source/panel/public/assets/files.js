@@ -56,6 +56,7 @@
   function boxes() { return all('.fm-sel', table); }
   function selected() { return boxes().filter(function (c) { return c.checked; }); }
   function update() {
+    if (!count) return;   // sola lettura: nessuna barra delle azioni
     // Una riga nascosta dai filtri non resta selezionata: si agisce solo su ciò che si vede
     var vis = boxes().filter(function (c) { if (c.closest('tr').hidden) { c.checked = false; return false; } return true; });
     var sel = selected(), prot = sel.some(function (c) { return c.hasAttribute('data-prot'); });

@@ -20,7 +20,7 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
     $nav = '';
     if ($user) {
         foreach ($mods as $m) {
-            if (!$m['menu']) continue;
+            if (!in_menu($m)) continue;
             $cls = $m['id'] === $active ? ' class="active"' : '';
             $nav .= '<a href="' . h($m['path'] ?? '/' . $m['id']) . '"' . $cls . '>' . h($m['title']) . '</a>';
         }
@@ -41,7 +41,7 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
     $version = h(panel_version());
     $title = h($title);          // sempre testo semplice nel titolo e nell'intestazione
     $nonce = csp_nonce();
-    $userbox = $user ? '<span class="who">' . h($user) . '</span><form method="post" action="/logout" class="inline">'
+    $userbox = $user ? '<a class="who" href="/profile" title="Il tuo profilo">' . h($user) . '</a><form method="post" action="/logout" class="inline">'
         . csrf_field() . '<button class="link">Esci</button></form>' : '';
     header('Content-Type: text/html; charset=utf-8');
     echo <<<HTML
@@ -132,8 +132,9 @@ function usage_bar(int|float $pct): string {
     return '<progress class="bar' . ($p >= 90 ? ' full' : '') . '" max="100" value="' . $p . '">' . $p . '%</progress>';
 }
 
-/** Piccolo form POST con un solo pulsante */
+/** Piccolo form POST con un solo pulsante; vuoto se l'utente non può eseguire l'azione */
 function button_form(string $action, array $fields, string $label, string $class = '', string $confirm = ''): string {
+    if (!can_do($action)) return '';
     $html = '<form method="post" action="' . h($action) . '" class="inline"'
           . ($confirm !== '' ? ' data-confirm="' . h($confirm) . '"' : '') . ' data-busy>' . csrf_field();
     foreach ($fields as $k => $v) $html .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">';

@@ -42,7 +42,7 @@ function dk_port_links(array $ports): string {
     $html = [];
     foreach ($ports as $p) {
         $n = preg_replace('/^.*:/', '', $p);
-        $html[] = '<code>' . h($p) . '</code>' . (preg_match('/^[0-9]+$/', $n)
+        $html[] = '<code>' . h($p) . '</code>' . (preg_match('/^[0-9]+$/', $n) && can_route('GET /sites/new')
             ? ' <a class="small" href="/sites/new?proxy=' . h($n) . '" title="Crea un sito che inoltra a questa porta">pubblica</a>' : '');
     }
     return implode('<br>', $html);
@@ -109,6 +109,7 @@ function dk_split(string $line): ?array {
 }
 /** Console: ultimi comandi e ultimo risultato, tenuti nella sessione */
 function dk_console_card(): string {
+    if (!can_do('/docker/cmd')) return '';
     $last = $_SESSION['docker_console'] ?? null;
     $hist = $_SESSION['docker_history'] ?? [];
     $dl = '';
@@ -130,6 +131,12 @@ Ogni comando si ferma dopo 60 secondi.</p>' . $out . '</section>';
 return [
     'id' => 'docker', 'title' => 'Docker', 'path' => '/docker', 'order' => 35,
     'enabled' => fn() => (server_info()['docker'] ?? 'no') === 'yes',
+    'access' => [
+        'GET /docker' => 'docker.view', 'POST /docker/cmd' => 'docker.manage', 'POST /docker/app-add' => 'docker.manage',
+        'GET /docker/app' => 'docker.view', 'POST /docker/app-edit' => 'docker.manage', 'POST /docker/app-do' => 'docker.manage',
+        'POST /docker/app-del' => 'docker.manage', 'POST /docker/ct' => 'docker.manage', 'GET /docker/logs' => 'docker.view',
+        'POST /docker/prune' => 'docker.manage',
+    ],
     'routes' => [
         'GET /docker' => function () {
             $apps = dk_apps();
@@ -163,14 +170,14 @@ return [
 <div class="grid2 wide-left">
 <section class="card"><h2>App</h2>
 <table><tr><th>App</th><th>Stato</th><th>Porte</th><th></th></tr>' . $arows . '</table>'
-                . ($local ? '<p class="muted">Le porte dei container sono raggiungibili solo da questo server (<code>127.0.0.1</code>). '
-                    . 'Per renderle accessibili usa «pubblica»: crea un sito, anche con HTTPS, che inoltra alla porta.</p>' : '') . '</section>
+                . ($local && can_route('GET /sites/new') ? '<p class="muted">Le porte dei container sono raggiungibili solo da questo server (<code>127.0.0.1</code>). '
+                    . 'Per renderle accessibili usa «pubblica»: crea un sito, anche con HTTPS, che inoltra alla porta.</p>' : '') . '</section>' . only('/docker/app-add', '
 <section class="card"><h2>Nuova app</h2>
 <form method="post" action="/docker/app-add" data-busy>' . csrf_field() . '
 <label>Nome <input name="name" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required placeholder="es. gitea" value="' . h($draft['name']) . '"></label>
 <label>File compose <textarea name="compose" rows="12" spellcheck="false" required placeholder="' . h(DOCKER_EXAMPLE) . '">' . h($draft['compose']) . '</textarea></label>
 <label class="check"><input type="checkbox" name="up" value="1" data-default' . ($draft['up'] ? ' checked' : '') . '> Avvia subito (scarica le immagini)</label>
-<div class="buttons"><button class="btn primary">Crea</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form></section></div>
+<div class="buttons"><button class="btn primary">Crea</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form></section>') . '</div>
 <section class="card"><h2>Container</h2>' . dk_ct_table(dk_with_stats(dk_containers()), '') . '</section>
 <section class="card"><h2>Immagini</h2>
 <table><tr><th>Immagine</th><th>Dimensione</th><th>Creata</th></tr>' . $irows . '</table>
@@ -213,7 +220,9 @@ return [
 
         'GET /docker/app' => function () {
             $name = dk_app_param();
-            $show = helper(['docker', 'app-show', $name]);
+            // Il file compose può contenere password: si legge solo se si può modificare
+            $compose = can_do('/docker/app-edit');
+            $show = $compose ? helper(['docker', 'app-show', $name]) : ['ok' => isset(dk_apps()[$name]), 'out' => ''];
             if (!$show['ok']) { flash('error', "L'app $name non esiste."); redirect('/docker'); }
             $cts = array_filter(dk_with_stats(dk_containers()), fn($c) => $c['app'] === $name);
             $app = dk_apps()[$name] ?? ['run' => 0, 'total' => 0, 'ports' => []];
@@ -228,7 +237,7 @@ return [
                     . button_form('/docker/app-do', $f + ['do' => 'stop'], 'Ferma', 'warn', "Fermare $name?") : '')
                 . button_form('/docker/app-do', $f + ['do' => 'update'], 'Aggiorna immagini', '', "Scaricare le nuove immagini e ricreare i container di $name?")
                 . '<a class="btn" href="/files/view?e=' . h(rawurlencode('docker:' . $name)) . '">File</a></div></section>
-<div class="grid2">
+' . ($compose ? '<div class="grid2">
 <section class="card"><h2>File compose</h2>
 <form method="post" action="/docker/app-edit" data-busy>' . csrf_field() . '<input type="hidden" name="name" value="' . h($name) . '">
 <textarea name="compose" rows="18" spellcheck="false" required>' . h($show['out']) . '</textarea>
@@ -242,7 +251,7 @@ return [
 <input type="hidden" name="name" value="' . h($name) . '">
 <label class="check"><input type="checkbox" name="data" value="1"> Elimina anche volumi e cartella con i dati</label>
 <p class="muted">Senza questa scelta i container vengono eliminati, mentre volumi e cartella restano (la cartella viene spostata in <code>.eliminate</code>).</p>
-<button class="btn danger">Elimina</button></form></details></section></div>
+<button class="btn danger">Elimina</button></form></details></section></div>' : '') . '
 <section class="card"><h2>Log <small>(ultime 200 righe)</small></h2>
 <pre class="log">' . h(trim($logs['ok'] ? $logs['out'] : $logs['err']) ?: '(nessuna riga)') . '</pre></section>',
                 ['Docker' => '/docker', $name => '']);
