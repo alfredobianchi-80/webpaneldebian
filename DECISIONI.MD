@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.13.0**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.14.0**
 
 ---
 
@@ -79,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → **0.13.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → **0.14.0**.
 
 ## 6. Decisioni per area
 
@@ -208,7 +208,12 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **IP senza codice** per utente (IP o reti, IPv4 e IPv6): si salta **solo il codice**, mai la password. Senza app, da questi
   IP l'associazione si può rimandare («Più tardi»). La sessione aperta così è legata all'IP. Rifiutate `0.0.0.0/0` e `::/0`,
   avviso per reti ampie. Gli IP del server non valgono mai (un proxy locale li mostrerebbe per tutti).
-- **Ogni amministratore gestisce tutti**, confermando con la propria password e il proprio codice. Gli altri (dalla 0.12.0)
+- **Conferme (dalla 0.14.0): solo il codice, mai la password** (la password vale solo per chi non ha un'app o con la MFA spenta).
+  Serve per agire su un amministratore, nominarlo o toglierlo e per modificare il proprio utente (`confirm_needed()`); non serve
+  agli amministratori per gli altri utenti e per i gruppi. I gruppi non possono dare l'amministrazione.
+- **Cambio password al prossimo accesso**: `users.must_change`; dopo l'accesso `dispatch()` apre solo `/login/password`. Data
+  dell'ultimo cambio in `users.password_changed`. Ogni cambio passa da `set_password()` (o da `panel-user.php`).
+- **Ogni amministratore gestisce tutti**. Gli altri (dalla 0.12.0)
   gestiscono solo la propria app e i propri codici di recupero; gli IP senza codice li imposta un amministratore.
 - **10 codici di recupero** monouso, mostrati una volta. Vie di rientro: codice di recupero, altro utente, console
   (`panel-admin.sh mfa-reset`), `PANEL_MFA="no"`.
@@ -230,9 +235,10 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   contenere password), contenuto dei file, utenti e registro. I log di siti e container restano visibili.
 - Non rendere mai assegnabili `docker.manage`, `docker.compose`, `files.manage`, `system.manage`, `users.manage`: equivalgono al
   controllo completo del server.
-- **FTP temporanei** (`ftp.temp`, dalla 0.13.0): limiti imposti da `ftp-admin.sh free-add --temp`, non solo dal modulo: un solo
-  percorso in una sottocartella di `FTP_DATA_ROOT` (anche seguendo i collegamenti), scadenza entro `FTP_TEMP_MAX_DAYS` (7) giorni,
-  eliminazione dopo 1440 minuti. Creatore in `ftp_users.created_by`; ognuno vede solo i propri e non li modifica. Nessun limite di spazio.
+- **FTP temporanei** (`ftp.temp`): limiti imposti da `ftp-admin.sh` (`free-add --temp`, `temp-*`), non solo dal modulo. Dalla 0.14.0:
+  cartella fissa `FTP_DATA_ROOT/temporanei/<account>`, scadenza entro `FTP_TEMP_MAX_DAYS` (7) giorni (predefinita la massima), una sola
+  proroga di altrettanti giorni (`extended`), eliminazione dopo 7200 minuti (5 giorni). Chi li ha creati può prorogarli, cambiarne la
+  password ed eliminarli, e vede solo i propri (`temp`, `created_by`). `created_by` si registra per tutti gli account creati dal pannello.
 - **Risponditori** (`mail.autoreply`, dalla 0.13.0): tutte le caselle. Riquadri in comune con la pagina della casella
   (`mail_autoreply_html()`); chi non vede la posta usa `/autoreply`.
 - Diritti riletti a ogni pagina: la revoca ha effetto subito. Gruppo **Amministratori** fisso; ne deve restare almeno uno; nessuno
@@ -321,3 +327,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.11.3 | Corretto il codice QR dell'app di autenticazione, che non compariva più dalla 0.11.1 (`open_basedir`). Corretti gli script delle pagine bloccati dalla 0.11.2 (nonce mancante): avanzamento e scelta dei pacchetti in Sistema, regole del risponditore in Posta, «Aggiungi il mio IP» e «Copia» negli utenti |
 | 0.12.0 | Utenti con diritti limitati: gruppi e autorizzazioni («Gestire i servizi», «Vedere tutte le pagine»), pagina «Il tuo profilo», controllo unico per ogni pagina e azione; chi esisteva già resta amministratore; blocco del ritorno a versioni precedenti se esistono utenti limitati; `panel-admin.sh users` e `make-admin` |
 | 0.13.0 | Autorizzazioni «Creare account FTP temporanei» (pagina «FTP temporanei», `FTP_TEMP_MAX_DAYS`, `ftp-admin.sh free-add --temp` e `temp-list`) e «Gestire i risponditori» (pagina «Risponditori») |
+| 0.14.0 | Utenti: password modificabile dalla scheda, «Cambio password al prossimo accesso», data dell'ultimo cambio; conferma con il solo codice e solo per amministratori e proprio utente. FTP temporanei: cartella fissa, scadenza massima predefinita, proroga una volta sola, password, eliminazione, 5 giorni prima dell'eliminazione automatica; chi ha creato l'account visibile agli amministratori. Stato: «Posta (IMAP/POP3)» |

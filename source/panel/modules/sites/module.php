@@ -300,7 +300,7 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
                 $ftpGen = true;
             }
             if (!run_action("Creazione di $host.$domain", $args)) sites_new_fail();
-            if ($ftp && run_action("Utente FTP $ftpUser", ['ftp', 'user-add', $ftpUser, "$host.$domain", 'full'], $ftpPw . "\n") && $ftpGen) {
+            if ($ftp && run_action("Utente FTP $ftpUser", ['ftp', 'user-add', $ftpUser, "$host.$domain", 'full', '--by', current_user()], $ftpPw . "\n") && $ftpGen) {
                 flash('ok', "Password FTP generata per $ftpUser: $ftpPw", 'Copiala ora: non verrà più mostrata.');
             }
             redirect('/sites/view?fqdn=' . urlencode("$host.$domain"));

@@ -492,7 +492,8 @@ Installato da `02-web-stack.sh` (con `INSTALL_PANEL="yes"`), oppure da solo con 
 - Primo utente `PANEL_ADMIN_USER` con password in `/root/.server-setup-secrets`.
   Altri utenti si creano dalla pagina *Utenti pannello* o da riga di comando:
   `sudo -u panel php /opt/server-panel/bin/panel-user.php add|passwd|del|list <utente>`
-  (`add <utente> --admin` crea un amministratore, `--group=NOME` lo mette in un gruppo; senza opzioni l'utente non ha diritti).
+  (`add <utente> --admin` crea un amministratore, `--group=NOME` lo mette in un gruppo; senza opzioni l'utente non ha diritti;
+  con `--must-change`, anche in `passwd`, l'utente dovrà cambiare la password al prossimo accesso).
 
 Funzioni:
 
@@ -570,7 +571,12 @@ altre app TOTP). È obbligatoria per tutti gli utenti e riguarda solo il pannell
 - **Primo accesso**: chi non ha un'app associata la associa subito dopo la password, inquadrando un codice QR. Alla fine
   riceve 10 codici di recupero, mostrati una volta sola: ognuno vale un accesso senza telefono.
 - **Scheda dell'utente** (*Utenti pannello*, clic sul nome): associa o sostituisci l'app, nuovi codici di recupero, azzera
-  l'associazione, IP senza codice. Ogni operazione chiede la password e il codice di chi la esegue.
+  l'associazione, IP senza codice, password. **Conferma con il proprio codice** (senza password) quando si agisce su un
+  amministratore, si nomina o si toglie un amministratore, o si modifica il proprio utente. Un amministratore non deve
+  confermare per creare, modificare o eliminare gli altri utenti e i gruppi. Chi non ha ancora un'app conferma con la password.
+- **Cambio password al prossimo accesso**: opzione nella creazione e nella scheda dell'utente. Dopo l'accesso si apre solo la pagina
+  per scegliere una password diversa; poi l'opzione si toglie da sola. L'elenco utenti mostra data e ora (UTC) dell'ultimo cambio:
+  «-» se è precedente alla 0.14.0.
 - **IP senza codice**: da quegli indirizzi basta la password. Indica indirizzi fissi e il più possibile singoli. Chi entra
   da lì senza un'app può rimandare l'associazione con «Più tardi». Gli indirizzi del server stesso non valgono mai.
 - Dopo 5 codici errati in 15 minuti l'utente resta bloccato fino allo scadere dei 15 minuti.
@@ -594,13 +600,13 @@ server serve anche quel file, altrimenti ogni utente va azzerato e deve riassoci
 ### Utenti con diritti limitati
 
 Ogni utente ha i diritti dei gruppi di cui fa parte più quelli assegnati direttamente a lui. I diritti si sommano e
-valgono da subito, anche per chi è già collegato. Si gestiscono da *Utenti pannello*, confermando con la propria password
-e il proprio codice.
+valgono da subito, anche per chi è già collegato. Si gestiscono da *Utenti pannello*; il codice serve solo per gli
+amministratori.
 
 | Autorizzazione | Che cosa permette |
 |----------------|-------------------|
 | Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
-| Creare account FTP temporanei | pagina *FTP temporanei*: account liberi con una cartella dentro `/srv/ftp` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), eliminazione un giorno dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui e non li può modificare |
+| Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola, eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
 | Gestire i risponditori | pagina *Risponditori*: periodi e testi delle risposte automatiche di tutte le caselle |
 | Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
 
@@ -610,7 +616,8 @@ e il proprio codice.
   Gli IP senza codice li imposta un amministratore.
 - *FTP temporanei* e *Risponditori* compaiono solo a chi non ha già la sezione completa: gli amministratori usano *FTP* e *Posta*;
   chi vede tutte le pagine trova il risponditore nella pagina della casella.
-- Un account temporaneo può usare anche una cartella già presente in `/srv/ftp`, compresa quella di un altro account FTP.
+- La cartella di un account temporaneo eliminato resta: un nuovo account con lo stesso nome ne vede i file.
+- Nella sezione *FTP* gli amministratori vedono chi ha creato ogni account (dalla 0.14.0, anche come filtro) e possono cambiarne la password.
 - Le pagine non permesse non compaiono nel menu; se richieste a mano mostrano «Non hai l'autorizzazione» e finiscono nel registro.
 - I diritti valgono solo nel pannello: non dare agli utenti limitati le credenziali di SSH, Webmin o phpMyAdmin.
 - Se nessun amministratore riesce più a entrare: `sudo bash panel-admin.sh make-admin <utente>`. `panel-admin.sh users` elenca i diritti.

@@ -6,6 +6,7 @@
  *   php panel-user.php make-admin <utente>       lo aggiunge al gruppo Amministratori
  *   php panel-user.php limited                   utenti che non sono amministratori
  *   php panel-user.php passwd <utente> [password]
+ *       --must-change (con add e passwd): l'utente dovrà cambiarla al prossimo accesso
  *   php panel-user.php del <utente>
  *   php panel-user.php list
  *   php panel-user.php mfa-status
@@ -18,8 +19,10 @@ require __DIR__ . '/../app/core.php';
 
 function gen(): string { return rtrim(strtr(base64_encode(random_bytes(12)), '+/', 'Ab'), '='); }
 
-$opts = array_values(array_filter(array_slice($argv, 3), fn($a) => $a === '--admin' || str_starts_with($a, '--group=')));
+$opts = array_values(array_filter(array_slice($argv, 3), fn($a) => $a === '--admin' || $a === '--must-change' || str_starts_with($a, '--group=')));
 $argv = array_values(array_diff($argv, $opts));
+$must = in_array('--must-change', $opts, true) ? 1 : 0;
+$opts = array_values(array_diff($opts, ['--must-change']));
 [$cmd, $user, $pass] = [$argv[1] ?? '', $argv[2] ?? '', $argv[3] ?? ''];
 switch ($cmd) {
     case 'add':
@@ -37,13 +40,14 @@ switch ($cmd) {
             $groups[] = (int)$g;
         }
         if ($cmd === 'add') {
-            db()->prepare('INSERT INTO users (username, password) VALUES (?,?) ON CONFLICT(username) DO UPDATE SET password=excluded.password, session_token=\'\'')->execute([$user, $hash]);
+            db()->prepare('INSERT INTO users (username, password, password_changed, must_change) VALUES (?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(username) DO UPDATE
+                SET password=excluded.password, password_changed=excluded.password_changed, must_change=excluded.must_change, session_token=\'\'')->execute([$user, $hash, $must]);
             $id = (int)db_value('SELECT id FROM users WHERE username=?', [$user]);
             foreach ($groups as $g) db()->prepare('INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?,?)')->execute([$g, $id]);
             audit('panel-user-add', $user . ': ' . rights_label($id), true, 'console');
             if (!perms_of($id)) fwrite(STDERR, "Attenzione: $user non ha diritti. Assegnali dal pannello, oppure usa --admin o --group=NOME\n");
         } else {
-            $st = db()->prepare('UPDATE users SET password=?, session_token=\'\' WHERE username=?'); $st->execute([$hash, $user]);
+            $st = db()->prepare('UPDATE users SET password=?, password_changed=CURRENT_TIMESTAMP, must_change=?, session_token=\'\' WHERE username=?'); $st->execute([$hash, $must, $user]);
             if ($st->rowCount() === 0) { fwrite(STDERR, "Utente $user non trovato\n"); exit(1); }
         }
         echo $generated ? "$user:$pass\n" : "ok\n";

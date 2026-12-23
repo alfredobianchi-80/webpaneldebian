@@ -18,7 +18,7 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
     $active = $GLOBALS['active_module'] ?? '';
     $user = current_user();
     $nav = '';
-    if ($user) {
+    if ($user && !password_pending()) {
         foreach ($mods as $m) {
             if (!in_menu($m)) continue;
             $cls = $m['id'] === $active ? ' class="active"' : '';

@@ -187,9 +187,9 @@ case "$action" in
     RE_MIN='^(-1|0|[1-9][0-9]{0,6})$'
     chkpath() { chk "$RE_PATH" "$1" percorso; [[ "/$1/" != *"/../"* ]] || fail "percorso non valido: $1"; }
     case "$sub" in
-      user-add)  [[ $# -ge 2 && $# -le 3 ]] || fail "argomenti errati"
-                 chk "$RE_FTPUSER" "$1" utente; chk "$RE_DOMAIN" "$2" sito
-                 [[ $# -eq 2 || "$3" =~ ^(full|httpdocs|httpdocs-ro|httpdocs-logs|logs|logs-ro)$ ]] || fail "accesso non ammesso" ;;
+      user-add)  [[ $# -eq 5 && "$4" == --by ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chk "$RE_DOMAIN" "$2" sito; chk "$RE_PUSER" "$5" "utente del pannello"
+                 [[ "$3" =~ ^(full|httpdocs|httpdocs-ro|httpdocs-logs|logs|logs-ro)$ ]] || fail "accesso non ammesso" ;;
       user-access) [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente
                  [[ "$2" =~ ^(full|httpdocs|httpdocs-ro|httpdocs-logs|logs|logs-ro)$ ]] || fail "accesso non ammesso" ;;
       free-add)  [[ $# -ge 1 ]] || fail "argomenti errati"; chk "$RE_FTPUSER" "$1" utente
@@ -207,6 +207,9 @@ case "$action" in
                  done
                  set -- "${args[@]}" ;;
       temp-list) [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_PUSER" "$1" "utente del pannello" ;;
+      temp-extend|temp-passwd|temp-del)
+                 [[ $# -eq 3 && "$2" == --by ]] || fail "argomenti errati"
+                 chk "$RE_FTPUSER" "$1" utente; chk "$RE_PUSER" "$3" "utente del pannello" ;;
       path-add)  [[ $# -ge 3 && $# -le 4 ]] || fail "argomenti errati"
                  chk "$RE_FTPUSER" "$1" utente; chkpath "$2"; [[ "$3" =~ ^(ro|rw)$ ]] || fail "modo non valido"
                  [[ $# -eq 3 || "$4" == --create ]] || fail "opzione non ammessa: $4" ;;

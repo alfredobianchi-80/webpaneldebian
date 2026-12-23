@@ -46,11 +46,12 @@ function db(): PDO {
         id INTEGER PRIMARY KEY, ts TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         username TEXT, ip TEXT, action TEXT, detail TEXT, ok INTEGER)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT, ts INTEGER)');
-    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 2) db_upgrade($pdo);
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 3) db_upgrade($pdo);
     return $pdo;
 }
 
-/** Aggiornamento del database: 1 = due fattori e sessioni revocabili (0.11.0), 2 = gruppi (0.12.0) */
+/** Aggiornamento del database: 1 = due fattori e sessioni revocabili (0.11.0), 2 = gruppi (0.12.0),
+ *  3 = cambio password (0.14.0) */
 function db_upgrade(PDO $pdo): void {
     $pdo->exec('BEGIN IMMEDIATE');
     // Un'altra richiesta può averlo già fatto mentre questa aspettava
@@ -67,6 +68,11 @@ function db_upgrade(PDO $pdo): void {
     if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 2) {
         db_upgrade_perms($pdo);
         $pdo->exec('PRAGMA user_version=2');
+    }
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 3) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN password_changed TEXT');     // NULL = prima della 0.14.0
+        $pdo->exec('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0');
+        $pdo->exec('PRAGMA user_version=3');
     }
     $pdo->exec('COMMIT');
 }
@@ -148,6 +154,20 @@ function revoke_sessions(int $uid): void {
 }
 function keep_own_session(int $uid): void {
     if (($_SESSION['uid'] ?? null) === $uid) $_SESSION['token'] = db_value('SELECT session_token FROM users WHERE id=?', [$uid]);
+}
+
+/** Nuova password: salva data e ora, imposta o toglie l'obbligo di cambiarla e chiude le altre sessioni dell'utente */
+function set_password(int $uid, string $new, bool $mustChange = false): void {
+    db()->prepare('UPDATE users SET password=?, password_changed=CURRENT_TIMESTAMP, must_change=? WHERE id=?')
+        ->execute([password_hash($new, PASSWORD_DEFAULT), $mustChange ? 1 : 0, $uid]);
+    revoke_sessions($uid);
+}
+/** L'utente è entrato ma deve ancora scegliere una nuova password: fino ad allora può aprire solo quella pagina */
+function password_pending(): bool {
+    if (empty($_SESSION['must_change'])) return false;
+    if ((int)(current_row()['must_change'] ?? 0) === 1) return true;
+    unset($_SESSION['must_change']);      // l'obbligo è stato tolto nel frattempo
+    return false;
 }
 
 function current_user(): ?string { return $_SESSION['user'] ?? null; }
@@ -248,6 +268,7 @@ function complete_login(array $row, string $how): void {
     $_SESSION['uid'] = (int)$row['id'];
     $_SESSION['token'] = db_value('SELECT session_token FROM users WHERE id=?', [$row['id']]);
     $_SESSION['how'] = $how;
+    $_SESSION['must_change'] = (int)$row['must_change'] === 1;
     $_SESSION['ip'] = client_ip();
     db()->prepare('UPDATE users SET last_login=CURRENT_TIMESTAMP WHERE id=?')->execute([$row['id']]);
     audit('login', $row['username'] . ['code' => '', 'recovery' => ' (codice di recupero)',
@@ -399,6 +420,9 @@ function dispatch(array $modules): void {
     $key = ($_SERVER['REQUEST_METHOD'] ?? 'GET') . ' ' . $path;
     foreach ($modules as $m) {
         if (isset($m['routes'][$key])) {
+            // Password da cambiare: prima di quella pagina si vedono solo i codici di recupero appena creati
+            if (current_user() !== null && password_pending() && !in_array($key, ['GET /login/password', 'POST /login/password', 'POST /logout'], true)
+                && !($key === 'GET /users/recovery' && isset($_SESSION['recovery_show']))) redirect('/login/password');
             // Unico controllo dei diritti: vale per tutte le pagine e le azioni
             if (!can_route($key)) {
                 if ($key === 'GET /') redirect(home_url());

@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Servizi mostrati nella pagina Stato (gli stessi ammessi dall'helper) */
 function dash_services(): array {
     $services = ['apache2' => 'Web server', 'mariadb' => 'Database', 'postfix' => 'Posta (SMTP)',
-                 'dovecot' => 'Posta (IMAP)', 'opendkim' => 'DKIM', 'fail2ban' => 'Fail2ban',
+                 'dovecot' => 'Posta (IMAP/POP3)', 'opendkim' => 'DKIM', 'fail2ban' => 'Fail2ban',
                  'ssh' => 'SSH', 'webmin' => 'Webmin', 'pure-ftpd-mysql' => 'FTP', 'docker' => 'Docker', 'pdns' => 'DNS', 'server-panel' => 'Pannello'];
     foreach (glob('/etc/php/*/fpm') as $d) $services['php' . basename(dirname($d)) . '-fpm'] = 'PHP ' . basename(dirname($d));
     return $services;

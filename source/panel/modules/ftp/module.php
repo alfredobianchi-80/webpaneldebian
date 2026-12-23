@@ -107,14 +107,17 @@ return [
         'GET /ftp' => function () {
             $filter = strtolower(get('site'));
             if ($filter !== '' && !preg_match(RE_DOMAIN, $filter)) $filter = '';
-            $rows = ''; $fsites = [];
+            $rows = ''; $fsites = []; $creators = [];
             foreach (helper_rows($filter !== '' ? ['ftp-user-list', $filter] : ['ftp-user-list']) as $r) {
                 if (count($r) < 11) continue;
                 [$user, $kind, $site, $access, $active, $expired, $expires, $npaths, $key, $da, $created] = $r;
+                $by = $r[11] ?? '-'; $temp = ($r[12] ?? '0') === '1';
+                if ($by !== '-') $creators[] = $by;
                 if ($kind === 'site') $fsites[] = $site;
                 $attrs = filter_row([
                     'utente' => $user,
-                    'tipo' => $kind === 'site' ? 'site' : 'free',
+                    'tipo' => $kind === 'site' ? 'site' : ($temp ? 'temp' : 'free'),
+                    'creatore' => $by === '-' ? '' : $by,
                     'sito' => $kind === 'site' ? $site : '',
                     'accesso' => $kind === 'site' ? $access : 'free',
                     'scadenza' => $expires === '-' ? 'no' : 'yes',
@@ -125,8 +128,8 @@ return [
                 $what = $kind === 'site'
                     ? '<a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a><br><small>' . h(FTP_ACCESS[$access] ?? $access) . '</small>'
                     : h($npaths) . ' percors' . ($npaths === '1' ? 'o' : 'i');
-                $rows .= '<tr' . $attrs . '><td><a href="' . h($link) . '"><b>' . h($user) . '</b></a><br><small>creato ' . h($created) . '</small></td>'
-                    . '<td>' . ($kind === 'site' ? 'Sito' : 'Libero') . '</td><td>' . $what . '</td>'
+                $rows .= '<tr' . $attrs . '><td><a href="' . h($link) . '"><b>' . h($user) . '</b></a><br><small>creato ' . h($created) . ($by !== '-' ? ' da <b>' . h($by) . '</b>' : '') . '</small></td>'
+                    . '<td>' . ($kind === 'site' ? 'Sito' : ($temp ? 'Temporaneo' : 'Libero')) . '</td><td>' . $what . '</td>'
                     . '<td>' . ($expires === '-' ? '<span class="muted">nessuna</span>'
                         : h($expires) . '<br><small>eliminazione: ' . h(ftp_delete_label($da)) . '</small>') . '</td>'
                     . '<td>' . ($key === 'yes' ? 'chiave' : '<span class="muted">—</span>') . '</td>'
@@ -152,7 +155,8 @@ return [
 <div class="grid2 wide-left">
 <section class="card"><h2>Account</h2>' . (str_contains($rows, ' data-row') ? filter_bar('ftp-table', [
                 ['key' => 'utente', 'label' => 'Utente', 'type' => 'text'],
-                ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => ['site' => 'Sito', 'free' => 'Libero']],
+                ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => ['site' => 'Sito', 'free' => 'Libero', 'temp' => 'Temporaneo']],
+                ['key' => 'creatore', 'label' => 'Creato da', 'type' => 'multi', 'options' => filter_options($creators)],
                 ['key' => 'sito', 'label' => 'Sito', 'type' => 'multi', 'options' => filter_options($fsites)],
                 ['key' => 'accesso', 'label' => 'Accesso', 'type' => 'multi', 'options' => FTP_ACCESS + ['free' => 'percorsi (account libero)']],
                 ['key' => 'scadenza', 'label' => 'Scadenza', 'type' => 'multi', 'options' => ['yes' => 'con scadenza', 'no' => 'senza scadenza']],
@@ -195,18 +199,18 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             }
             if ($acc === null) { flash('error', "Account $user non trovato."); ftp_back(); }
             [, $u, $kind, $site, $access, $active, $expired, $expires, $da, $created] = $acc;
-            $by = $acc[10] ?? '-';
+            $by = $acc[10] ?? '-'; $temp = ($acc[11] ?? '0') === '1';
             $info = server_info();
             $dataRoot = $info['ftp_data_root'] ?? '/srv/ftp';
             $f = ['username' => $u];
             $hidden = csrf_field() . '<input type="hidden" name="username" value="' . h($u) . '">';
 
             $state = '<dl><dt>Tipo</dt><dd>' . ($kind === 'site'
-                    ? 'legato al sito <a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a> · <a href="/files/view?e=' . h(rawurlencode('site:' . $site)) . '">File</a>' : 'account libero') . '</dd>'
+                    ? 'legato al sito <a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a> · <a href="/files/view?e=' . h(rawurlencode('site:' . $site)) . '">File</a>' : ($temp ? 'account temporaneo' : 'account libero')) . '</dd>'
                 . '<dt>Stato</dt><dd>' . ftp_state($active, $expired) . '</dd>'
                 . '<dt>Scadenza</dt><dd>' . ($expires === '-' ? 'nessuna' : h($expires)) . '</dd>'
                 . '<dt>Eliminazione</dt><dd>' . h(ftp_delete_label($da)) . '</dd>'
-                . '<dt>Creato</dt><dd>' . h($created) . ($by !== '-' && $by !== '' ? ' da ' . h($by) . ' (temporaneo)' : '') . '</dd></dl><div class="buttons">'
+                . '<dt>Creato</dt><dd>' . h($created) . ($by !== '-' && $by !== '' ? ' da <b>' . h($by) . '</b>' : '') . '</dd></dl><div class="buttons">'
                 . ($expired === '1' ? '<span class="muted">Per riattivarlo imposta una nuova scadenza.</span> '
                     : ($active === '1' ? button_form('/ftp/toggle', $f + ['on' => '0'], 'Disattiva', 'warn', "Disattivare $u? Non potrà più collegarsi, ma l'account resta e non verrà eliminato in automatico.")
                                        : '<span class="muted">Disattivato a mano: non scade e non viene eliminato in automatico.</span> '
@@ -276,7 +280,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
             if (!preg_match(RE_DOMAIN, $site) || !isset(FTP_ACCESS[$access])) { flash('error', 'Sito o accesso non validi.'); ftp_back(); }
             [$pw, $gen] = ftp_password();
             if (strlen($pw) < 10) { flash('error', 'La password deve avere almeno 10 caratteri.'); ftp_back($site); }
-            if (run_action("Account FTP $user", ['ftp', 'user-add', $user, $site, $access], $pw . "\n")) {
+            if (run_action("Account FTP $user", ['ftp', 'user-add', $user, $site, $access, '--by', current_user()], $pw . "\n")) {
                 if ($gen) flash('ok', "Password generata per $user: $pw", 'Copiala ora: non verrà più mostrata.');
                 ftp_back_user($user);
             }
@@ -284,7 +288,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
         },
         'POST /ftp/free-add' => function () {
             $user = ftp_user_post();
-            $args = ['ftp', 'free-add', $user];
+            $args = ['ftp', 'free-add', $user, '--by', current_user()];
             $paths = (array)($_POST['path'] ?? []); $modes = (array)($_POST['mode'] ?? []);
             foreach ($paths as $i => $p) {
                 $p = rtrim(trim((string)$p), '/');
@@ -293,7 +297,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
                 $m = ($modes[$i] ?? 'rw') === 'ro' ? 'ro' : 'rw';
                 array_push($args, "--$m", $p);
             }
-            if (count($args) === 3) { flash('error', 'Indica almeno un percorso.'); ftp_back(); }
+            if (count($args) === 5) { flash('error', 'Indica almeno un percorso.'); ftp_back(); }
             if (post('create') === '1') $args[] = '--create';
             $exp = ftp_expiry_post(); $da = ftp_minutes_post();
             if ($exp === null || $da === null) { flash('error', 'Scadenza o minuti di eliminazione non validi.'); ftp_back(); }
