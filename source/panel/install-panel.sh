@@ -169,6 +169,12 @@ pm = ondemand
 pm.max_children = 10
 pm.process_idle_timeout = 60s
 chdir = /
+; open_basedir: il pannello legge solo le proprie cartelle. Se un sito riuscisse
+; a dirottare una richiesta su questo processo (utente panel, che può usare sudo
+; sull'helper), non potrebbe comunque far eseguire il proprio PHP: lo script
+; sarebbe fuori da open_basedir e verrebbe rifiutato. L'esecuzione dell'helper
+; (proc_open/sudo) non è limitata da open_basedir, quindi il pannello funziona.
+php_admin_value[open_basedir] = $PANEL_DIR/:$DATA_DIR/:/etc/server-setup/:/etc/php/:/usr/share/php/:/proc/:/tmp/
 php_admin_value[session.save_path] = $DATA_DIR/sessions
 php_admin_value[session.gc_maxlifetime] = 3600
 php_admin_value[error_log] = $DATA_DIR/php_error.log

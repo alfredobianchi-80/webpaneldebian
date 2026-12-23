@@ -33,6 +33,10 @@ WEBMIN_PORT="10000"
 
 # ---------- Script 2: Web (Apache + PHP-FPM + MariaDB) ----------------------
 WEB_ROOT="/home/web"                   # siti in $WEB_ROOT/{dominio}/{host}/httpdocs
+WEB_ALLOWOVERRIDE="None"               # .htaccess nei siti: None (sicuro) o All.
+                                       # All serve solo alle app che usano mod_rewrite via .htaccess
+                                       # (es. WordPress); con All un sito può dirottare il proprio PHP
+                                       # su un altro processo FPM, quindi usalo solo se necessario.
 # Versioni PHP da installare, separate da spazio. La versione inclusa in
 # Debian è 8.4 su Debian 13 e 8.2 su Debian 12; le altre arrivano dal
 # repository Sury (packages.sury.org).

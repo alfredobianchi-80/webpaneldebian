@@ -56,13 +56,15 @@ return [
             $memUsed = isset($mem['MemTotal']) ? 100 - round(100 * ($mem['MemAvailable'] ?? 0) / $mem['MemTotal']) : 0;
             $tiles = '';
             $seen = [];
-            foreach (['/' => 'Disco', cfg('web_root', '/home/web') => 'Disco siti', '/var/vmail' => 'Disco posta'] as $p => $label) {
-                if (!is_dir($p)) continue;
+            // Lo spazio dei dischi arriva dall'helper (root): il pannello ha
+            // open_basedir e non può leggere /, /home/web e /var/vmail da solo.
+            foreach (helper_rows(['disk-usage']) as $r) {
+                if (count($r) < 4) continue;
+                [$dev, $label, $tot, $free] = $r;
                 // un riquadro per ogni disco: siti e posta spesso stanno sullo stesso filesystem
-                $dev = @stat($p)['dev'] ?? $p;
                 if (isset($seen[$dev])) continue;
                 $seen[$dev] = true;
-                $tot = @disk_total_space($p); $free = @disk_free_space($p);
+                $tot = (float)$tot; $free = (float)$free;
                 if (!$tot) continue;
                 $pct = round(100 * ($tot - $free) / $tot);
                 $tiles .= '<div class="tile"><span>' . h($label) . '</span><b>' . $pct . '%</b><small>'

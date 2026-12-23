@@ -23,6 +23,10 @@ PHP_DEFAULT_VERSION="${PHP_DEFAULT_VERSION:-${PHP_VERSIONS%% *}}"
 PHPMYADMIN_ALIAS="${PHPMYADMIN_ALIAS:-/phpmyadmin}"
 PHPMYADMIN_ALLOWED_IPS="${PHPMYADMIN_ALLOWED_IPS:-${ADMIN_ALLOWED_IPS:-}}"
 DB_ADMIN_USER="${DB_ADMIN_USER:-dbadmin}"
+# .htaccess nei siti: None (sicuro, predefinito) impedisce a un sito di dirottare
+# il proprio PHP su un altro processo FPM (pannello o altri siti). All serve solo
+# alle app che richiedono mod_rewrite via .htaccess (es. WordPress, Laravel).
+WEB_ALLOWOVERRIDE="${WEB_ALLOWOVERRIDE:-None}"
 
 if is_yes "${INSTALL_PANEL:-yes}"; then
   [[ -n "${PANEL_IP:-}" ]] || die "Imposta PANEL_IP in config/server.conf (oppure INSTALL_PANEL=\"no\")"
@@ -104,7 +108,10 @@ cat >/etc/apache2/conf-available/web-root.conf <<CONF
 # Generato da 02-web-stack.sh
 <Directory "$WEB_ROOT">
     Options -Indexes +FollowSymLinks
-    AllowOverride All
+    # AllowOverride None (predefinito): un .htaccess non può cambiare l'handler
+    # PHP del sito. Con All un sito potrebbe eseguire il proprio codice su un
+    # altro processo FPM (pannello = root, o altri siti). Vedi WEB_ALLOWOVERRIDE.
+    AllowOverride $WEB_ALLOWOVERRIDE
     Require all granted
 </Directory>
 CONF
@@ -152,6 +159,12 @@ upload_max_filesize = 64M
 post_max_size = 64M
 max_execution_time = 120
 date.timezone = ${TIMEZONE:-Europe/Rome}
+; open_basedir di base per il processo FPM predefinito (sito di default e
+; phpMyAdmin). I pool dei siti e del pannello lo sostituiscono con le proprie
+; cartelle; questo vale solo per chi non lo sovrascrive. Serve a limitare i
+; danni se un sito (con AllowOverride All) dirotta una richiesta su questo
+; processo: non potrebbe leggere /etc, /home/web o altri percorsi di sistema.
+open_basedir = /var/www/:/usr/share/php/:/usr/share/phpmyadmin/:/etc/phpmyadmin/:/var/lib/phpmyadmin/:/var/lib/php/:/tmp/:/proc/
 CONF
   systemctl enable "php$v-fpm" >/dev/null 2>&1
   systemctl restart "php$v-fpm"

@@ -411,6 +411,17 @@ case "$action" in
       fail "$svc non è attivo"
     fi ;;
 
+  disk-usage)
+    # Spazio dei dischi per la dashboard. Eseguito come root: il pannello ha
+    # open_basedir e non può leggere /, /home/web e /var/vmail da solo.
+    for pair in "/|Disco" "$WEB_ROOT|Disco siti" "/var/vmail|Disco posta"; do
+      p="${pair%%|*}"; label="${pair#*|}"
+      [[ -d "$p" ]] || continue
+      read -r tot free < <(df -PB1 "$p" 2>/dev/null | awk 'NR==2{print $2, $4}')
+      [[ -n "${tot:-}" && -n "${free:-}" ]] || continue
+      printf '%s\t%s\t%s\t%s\n' "$(stat -c %d "$p" 2>/dev/null || echo "$p")" "$label" "$tot" "$free"
+    done ;;
+
   # ------------------------------------------------------------- sistema ----
   info)
     # Dati usati dal pannello: versioni PHP installate, presenza della posta

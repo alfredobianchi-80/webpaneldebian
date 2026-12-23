@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.11.0**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.11.1**
 
 ---
 
@@ -79,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → **0.11.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → **0.11.1**.
 
 ## 6. Decisioni per area
 
@@ -287,3 +287,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.10.1 | File: anche i percorsi degli account FTP liberi, con collegamento dalla scheda dell'account. Corrette le barre di riempimento (memoria, disco, quota delle caselle), bloccate dalla Content-Security-Policy: ora sono elementi `<progress>`, rosse dal 90%. Corretto l'errore 500 con due accessi al pannello nello stesso istante |
 | 0.10.2 | Docker: nella scheda dell'app, pulsante «Apri nel file manager» accanto al percorso della cartella |
 | 0.11.0 | Autenticazione a due fattori: app TOTP con codice QR, codici di recupero, IP senza codice, scheda dell'utente, `panel-admin.sh`; le sessioni si chiudono quando l'utente viene eliminato, azzerato o cambia password; controllo dell'orologio del server |
+| 0.11.1 | Sicurezza (3 problemi critici trovati con l'analisi del 23/12): `.htaccess` nei siti disattivato per default (`WEB_ALLOWOVERRIDE`, era `All`), così un sito non può più dirottare il proprio PHP sul processo del pannello (utente `panel` = root via sudo) né su quello di un altro sito; `open_basedir` anche sul pool del pannello e sul pool predefinito/phpMyAdmin, come seconda barriera che regge anche con `.htaccess` riattivato (lo spazio dei dischi nella dashboard passa ora dall'helper `disk-usage`); cartella dei log dei siti di proprietà di `root` (prima del sito), per bloccare la scrittura di file di root tramite link simbolici; estesa la lista `disable_functions` dei pool dei siti |

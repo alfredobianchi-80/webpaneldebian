@@ -157,8 +157,10 @@ if [[ -n "$ROOT_SUB" ]]; then
   real="$(realpath -e -- "$DOCROOT")"
   [[ "$real" == "$HTTPDOCS"/* ]] || die "La radice $DOCROOT esce da httpdocs"
 fi
-# logs: Apache scrive come root, PHP-FPM come utente del sito
-install -d -m 750 -o "$SUSER" -g adm "$LOGDIR"
+# logs: la cartella è di root (il sito non deve possederla). Apache apre
+# access.log/error.log come root: se il sito possedesse la cartella, potrebbe
+# sostituire un log con un link simbolico e far scrivere a root file arbitrari.
+install -d -m 750 -o root -g adm "$LOGDIR"
 install -d -m 700 -o "$SUSER" -g "$SUSER" "$TMPDIR_SITE"
 
 if [[ -z "$(ls -A "$DOCROOT")" ]]; then
@@ -211,8 +213,12 @@ php_admin_value[session.save_path] = $TMPDIR_SITE
 php_admin_value[sys_temp_dir]   = $TMPDIR_SITE
 php_admin_value[error_log]      = $LOGDIR/php_error.log
 php_admin_flag[log_errors]      = on
-php_admin_value[disable_functions] = exec,passthru,shell_exec,system,proc_open,popen
+php_admin_value[disable_functions] = exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,proc_nice,proc_terminate,proc_get_status,dl
 CONF
+  # Il log degli errori PHP è scritto dall'utente del sito, ma la cartella logs
+  # è di root: va creato qui con il proprietario giusto (logrotate poi lo ricrea
+  # mantenendo lo stesso proprietario a ogni rotazione).
+  [[ -f "$LOGDIR/php_error.log" ]] || install -m 640 -o "$SUSER" -g adm /dev/null "$LOGDIR/php_error.log"
   systemctl reload "php$PHP_VER-fpm"
   ok "Pool PHP-FPM $PHP_VER attivo ($SOCK)"
 fi
