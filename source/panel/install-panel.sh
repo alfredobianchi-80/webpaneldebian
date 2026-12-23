@@ -21,7 +21,14 @@ load_config
 PANEL_IP="${PANEL_IP:-}"
 PANEL_PORT="${PANEL_PORT:-8085}"
 PANEL_ALLOWED_IPS="${PANEL_ALLOWED_IPS:-${ADMIN_ALLOWED_IPS:-}}"
-[[ -n "$PANEL_ALLOWED_IPS" ]] || PANEL_ALLOWED_IPS="127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+# Default sicuro: solo loopback. Prima erano aperte tutte le reti private, ma su un
+# VPS la rete privata del provider può essere condivisa con altri clienti. Senza un
+# IP indicato il pannello si raggiunge via tunnel SSH (ssh -L $PANEL_PORT:127.0.0.1:$PANEL_PORT);
+# per l'accesso diretto imposta PANEL_ALLOWED_IPS (o ADMIN_ALLOWED_IPS) in server.conf.
+if [[ -z "$PANEL_ALLOWED_IPS" ]]; then
+  PANEL_ALLOWED_IPS="127.0.0.1 ::1"
+  warn "PANEL_ALLOWED_IPS non impostato: il pannello sarà raggiungibile solo da localhost (tunnel SSH). Imposta il tuo IP in server.conf per l'accesso diretto."
+fi
 PANEL_ADMIN_USER="${PANEL_ADMIN_USER:-admin}"
 PANEL_MFA="${PANEL_MFA:-yes}"
 PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
@@ -281,6 +288,8 @@ reload_apache
 systemctl restart apache2
 
 if command -v ufw &>/dev/null && [[ "$(ufw status)" == *"Status: active"* ]]; then
+  # Tolgo le vecchie regole del pannello prima di riscriverle (cambio di IP o porta)
+  ufw_del_comment "Server Panel"
   for src in $PANEL_ALLOWED_IPS; do
     ufw allow from "$src" to "$PANEL_IP" port "$PANEL_PORT" proto tcp comment "Server Panel" >/dev/null
   done

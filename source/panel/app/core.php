@@ -80,11 +80,23 @@ function db_value(string $sql, array $args = []): mixed {
 function audit(string $action, string $detail, bool $ok, ?string $who = null): void {
     db()->prepare('INSERT INTO audit (username, ip, action, detail, ok) VALUES (?,?,?,?,?)')
         ->execute([$who ?? current_user() ?? '-', client_ip(), $action, $detail, $ok ? 1 : 0]);
+    // Ogni tanto tengo solo le ultime ~10000 righe: il registro non cresce all'infinito.
+    if (random_int(1, 50) === 1) db()->exec('DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 10000');
+}
+
+/** Valore nonce per la Content-Security-Policy (uguale per tutta la richiesta). */
+function csp_nonce(): string {
+    static $n = null;
+    if ($n === null) $n = base64_encode(random_bytes(16));
+    return $n;
 }
 
 // ---------------------------------------------------------------- sessione --
 function start_session(): void {
     session_name('SRVPANEL');
+    // use_strict_mode: PHP rifiuta un id di sessione non generato da lui (niente
+    // session fixation con un id scelto dall'attaccante).
+    ini_set('session.use_strict_mode', '1');
     session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => true,
                                'httponly' => true, 'samesite' => 'Strict']);
     session_start();
@@ -170,7 +182,11 @@ function try_login(string $user, string $pass): string {
     // db_row chiude la lettura: se resta aperta, un altro accesso nello stesso
     // momento fa fallire le scritture qui sotto ("database is locked")
     $row = db_row('SELECT * FROM users WHERE username=?', [$user]);
-    if (!$row || !password_verify($pass, $row['password'])) {
+    // Verifico sempre una password: con un hash fittizio se l'utente non esiste,
+    // così il tempo di risposta non rivela quali nomi utente sono validi.
+    $valid = $row && password_verify($pass, $row['password']);
+    if (!$row) password_verify($pass, '$2y$10$k6wcwvDLiucYV0nYMBIHneisFPcXkOLgTKIXnMCOOQt7Z/1mfpVOy');
+    if (!$valid) {
         login_fail();
         audit('login', $user, false);
         return 'fail';
@@ -238,16 +254,34 @@ function helper(array $args, ?string $stdin = null): array {
     $cmd = array_merge(['sudo', '-n', cfg('helper', '/usr/local/sbin/server-panel-helper')], array_map('strval', $args));
     $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($p)) return ['ok' => false, 'code' => -1, 'out' => '', 'err' => 'Impossibile avviare il comando'];
-    if ($stdin !== null) {
-        // Dati grandi (es. lo zip di un aggiornamento): fwrite può scriverne solo una parte
-        for ($done = 0, $len = strlen($stdin); $done < $len; $done += $w) {
-            $w = fwrite($pipes[0], substr($stdin, $done, 1048576));
-            if ($w === false || $w === 0) break;
+    // Leggo stdout e stderr insieme mentre scrivo stdin: se leggessi prima tutto
+    // stdout, un comando che riempie il buffer di stderr (o che legge stdin a blocchi)
+    // si bloccherebbe e bloccherebbe anche il pannello (stallo dei pipe).
+    $in = $pipes[0]; $so = $pipes[1]; $se = $pipes[2];
+    foreach ([$in, $so, $se] as $s) stream_set_blocking($s, false);
+    $out = ''; $err = ''; $pos = 0; $len = $stdin === null ? 0 : strlen($stdin);
+    if ($len === 0) { fclose($in); $in = null; }
+    while ($so !== null || $se !== null || $in !== null) {
+        $r = []; if ($so !== null) $r[] = $so; if ($se !== null) $r[] = $se;
+        $w = $in !== null ? [$in] : []; $e = null;
+        if (!$r && !$w) break;
+        if (@stream_select($r, $w, $e, 10) === false) break;
+        foreach ($r as $pipe) {
+            $buf = fread($pipe, 65536);
+            if ($buf !== false && $buf !== '') { if ($pipe === $so) $out .= $buf; else $err .= $buf; }
+            if (($buf === '' || $buf === false) && feof($pipe)) {
+                if ($pipe === $so) { fclose($so); $so = null; } else { fclose($se); $se = null; }
+            }
+        }
+        if ($w) {
+            $n = fwrite($in, substr($stdin, $pos, 1048576));
+            if ($n === false || $n === 0) { fclose($in); $in = null; }
+            else { $pos += $n; if ($pos >= $len) { fclose($in); $in = null; } }
         }
     }
-    fclose($pipes[0]);
-    $out = stream_get_contents($pipes[1]); fclose($pipes[1]);
-    $err = stream_get_contents($pipes[2]); fclose($pipes[2]);
+    if ($in !== null) fclose($in);
+    if ($so !== null) fclose($so);
+    if ($se !== null) fclose($se);
     $code = proc_close($p);
     $strip = fn($s) => preg_replace('/\e\[[0-9;]*m/', '', (string)$s);
     return ['ok' => $code === 0, 'code' => $code, 'out' => $strip($out), 'err' => $strip($err)];
@@ -340,7 +374,10 @@ function load_modules(): array {
     $mods = [];
     foreach (glob(PANEL_ROOT . '/modules/*/module.php') as $f) {
         $m = require $f;
-        if (isset($m['enabled']) && is_callable($m['enabled']) && !$m['enabled']()) continue;
+        // enabled() interroga l'helper (server_info): lo valuto solo quando c'è un
+        // utente collegato. Prima del login servono solo le pagine di accesso, così
+        // una richiesta non autenticata non fa partire sudo a ogni colpo.
+        if (isset($m['enabled']) && is_callable($m['enabled']) && current_user() !== null && !$m['enabled']()) continue;
         $mods[$m['id']] = $m + ['order' => 50, 'menu' => true];
     }
     uasort($mods, fn($a, $b) => $a['order'] <=> $b['order']);

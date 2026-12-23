@@ -136,6 +136,9 @@ step "4/7 Firewall (ufw)"
 # -----------------------------------------------------------------------------
 allow_port() {   # allow_port <porta> <commento>
   local port="$1" comment="$2"
+  # Tolgo le regole precedenti con lo stesso commento: rilanciando lo script dopo
+  # aver cambiato porta SSH o ADMIN_ALLOWED_IPS non resta aperta la vecchia.
+  ufw_del_comment "$comment"
   if [[ -z "${ADMIN_ALLOWED_IPS:-}" ]]; then
     ufw allow "$port/tcp" comment "$comment" >/dev/null
   else

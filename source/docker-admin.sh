@@ -185,6 +185,19 @@ check_compose() {
         (if (.network_mode // "") == "host" then "\($s): network_mode host" else empty end),
         (. as $v | ("pid","ipc","uts","userns_mode","cgroup") | select(($v[.] // "") == "host") | "\($s): \(.) host"),
         ((.security_opt // [])[] | select(test("unconfined|label[=:]disable")) | "\($s): security_opt \(.)"),
+        (if .use_api_socket == true then "\($s): use_api_socket (monta il socket Docker = root sull\u0027host)" else empty end),
+        (if ((.volumes_from // []) | length) > 0 then "\($s): volumes_from" else empty end),
+        (if .provider then "\($s): provider (servizio gestito esterno)" else empty end),
+        (if ((.network_mode // "") | startswith("container:")) then "\($s): network_mode container:" else empty end),
+        (if ((.pid // "") | startswith("container:")) then "\($s): pid container:" else empty end),
+        (if .build then (
+          (if .build.privileged == true then "\($s): build privileged" else empty end),
+          (if ((.build.additional_contexts // {}) | length) > 0 then "\($s): build additional_contexts" else empty end),
+          (if ((.build.entitlements // []) | length) > 0 then "\($s): build entitlements" else empty end)
+        ) else empty end),
+        (((.post_start // []) + (.pre_stop // []))[]
+          | select((.privileged == true) or ((.user // "") == "0") or ((.user // "") == "root"))
+          | "\($s): hook di ciclo di vita privilegiato o come root"),
         ((.volumes // [])[] | select(.type == "bind") | select((.source // "") | inside | not)
           | "\($s): cartella \(.source) fuori dalla cartella dell\u0027app"),
         (if .build then ((.build.context // "") | if inside then empty else "\($s): build fuori dalla cartella dell\u0027app" end) else empty end),

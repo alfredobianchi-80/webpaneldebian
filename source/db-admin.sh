@@ -262,8 +262,11 @@ case "$cmd" in
     db_exists "$a2" || die "Il database $a2 non esiste"
     user_exists "$a1" && die "L'utente $a1 esiste già: usa 'grant' per dargli accesso a $a2"
     pw="$(read_password)" || exit 1
+    # _ e % sono jolly nel GRANT anche tra backtick: li proteggo per dare accesso
+    # solo a questo database e non ad altri con nome simile.
+    a2e="${a2//_/\\_}"
     sql "CREATE USER '$a1'@'localhost' IDENTIFIED BY '$pw';
-         GRANT ALL PRIVILEGES ON \`$a2\`.* TO '$a1'@'localhost'; FLUSH PRIVILEGES;"
+         GRANT ALL PRIVILEGES ON \`$a2e\`.* TO '$a1'@'localhost'; FLUSH PRIVILEGES;"
     ok "Utente $a1 creato con accesso a $a2" ;;
 
   user-passwd)
@@ -290,11 +293,12 @@ case "$cmd" in
     not_protected_user "$a1"; not_protected_db "$a2"
     user_exists "$a1" || die "L'utente $a1 non esiste"
     db_exists "$a2" || die "Il database $a2 non esiste"
+    a2e="${a2//_/\\_}"   # _ e % sono jolly nel GRANT: li proteggo
     while IFS= read -r h; do
       if [[ $cmd == grant ]]; then
-        sql "GRANT ALL PRIVILEGES ON \`$a2\`.* TO '$a1'@'$h'"
+        sql "GRANT ALL PRIVILEGES ON \`$a2e\`.* TO '$a1'@'$h'"
       else
-        sql "REVOKE ALL PRIVILEGES ON \`$a2\`.* FROM '$a1'@'$h'" 2>/dev/null || true
+        sql "REVOKE ALL PRIVILEGES ON \`$a2e\`.* FROM '$a1'@'$h'" 2>/dev/null || true
       fi
     done < <(user_hosts "$a1")
     sql "FLUSH PRIVILEGES"
@@ -314,6 +318,7 @@ case "$cmd" in
     # Stessa password e stessi database dell'utente locale
     sql "CREATE USER '$a1'@'$host' IDENTIFIED VIA $plugin USING '$auth' $req"
     while IFS= read -r d; do
+      # $d arriva già come pattern memorizzato in mysql.db (con _ già protetto): non lo ri-escapo
       [[ -n "$d" ]] && sql "GRANT ALL PRIVILEGES ON \`$d\`.* TO '$a1'@'$host'"
     done < <(sql "SELECT Db FROM mysql.db WHERE User='$a1' AND Host='localhost'")
     sql "FLUSH PRIVILEGES"

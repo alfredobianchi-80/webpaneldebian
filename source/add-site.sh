@@ -133,7 +133,15 @@ CERT_DIR="/etc/letsencrypt/live/$FQDN"
 step "Sito $FQDN"
 
 # ---------- Utente e directory ----------------------------------------------
-if ! id "$SUSER" &>/dev/null; then
+# Conflitto di nomi: domini diversi possono dare lo stesso utente di sistema
+# (. e - diventano _ e il nome è troncato a 32 caratteri). Se $SUSER esiste già
+# con una home diversa, è di un altro dominio: mi fermo, altrimenti due clienti
+# diversi condividerebbero utente, file e processi PHP.
+if id "$SUSER" &>/dev/null; then
+  cur_home="$(getent passwd "$SUSER" | cut -d: -f6)"
+  [[ "$cur_home" == "$WEB_ROOT/$DOMAIN" ]] \
+    || die "Conflitto: l'utente di sistema $SUSER è già di un altro dominio ($cur_home). Usa un dominio che non collida (. e - diventano _, nome troncato a 32 caratteri)."
+else
   useradd --system --home-dir "$WEB_ROOT/$DOMAIN" --no-create-home \
           --shell /usr/sbin/nologin --user-group "$SUSER"
   ok "Creato utente di sistema $SUSER per $DOMAIN"
@@ -341,13 +349,22 @@ fi
 if [[ $WANT_DB == yes ]]; then
   DBN="$(db_name_for "$FQDN")"
   DBU="${DBN:0:32}"
-  if [[ -n "$(mariadb -N -e "SHOW DATABASES LIKE '$DBN'")" ]]; then
+  # Nel GRANT i caratteri _ e % sono jolly anche tra backtick: li proteggo, così
+  # l'utente accede solo al proprio database e non ad altri con nome simile.
+  DBN_G="${DBN//_/\\_}"
+  # Conflitto: se l'utente MariaDB esiste già ma il database no, il nome utente
+  # (troncato a 32 caratteri) collide con quello di un altro database.
+  if [[ -z "$(mariadb -N -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$DBN'")" \
+        && -n "$(mariadb -N -e "SELECT 1 FROM mysql.user WHERE User='$DBU' AND Host='localhost'")" ]]; then
+    die "Conflitto: l'utente MariaDB $DBU è già di un altro database (il nome viene troncato a 32 caratteri). Accorcia host o dominio."
+  fi
+  if [[ -n "$(mariadb -N -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$DBN'")" ]]; then
     info "Database $DBN già esistente"
   else
     dbpw="$(random_password 24)"
     mariadb -e "CREATE DATABASE \`$DBN\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
                 CREATE USER IF NOT EXISTS '$DBU'@'localhost' IDENTIFIED BY '$dbpw';
-                GRANT ALL PRIVILEGES ON \`$DBN\`.* TO '$DBU'@'localhost';
+                GRANT ALL PRIVILEGES ON \`$DBN_G\`.* TO '$DBU'@'localhost';
                 FLUSH PRIVILEGES;"
     cred="$SITE_DIR/db-credentials.txt"
     printf 'DB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\nDB_HOST=localhost\n' "$DBN" "$DBU" "$dbpw" >"$cred"

@@ -196,7 +196,7 @@ postconf -e \
   "myhostname = $MAIL_HOSTNAME" \
   "myorigin = /etc/mailname" \
   "mydestination = localhost" \
-  "mynetworks = 127.0.0.0/9 [::1]/128" \
+  "mynetworks = 127.0.0.0/8 [::1]/128" \
   "inet_interfaces = all" \
   "inet_protocols = $([[ -e /proc/net/if_inet6 ]] && echo all || echo ipv4)" \
   "smtpd_banner = \$myhostname ESMTP" \

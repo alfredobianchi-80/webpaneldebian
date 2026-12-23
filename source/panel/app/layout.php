@@ -39,6 +39,8 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
     }
     $host = h(gethostname());
     $version = h(panel_version());
+    $title = h($title);          // sempre testo semplice nel titolo e nell'intestazione
+    $nonce = csp_nonce();
     $userbox = $user ? '<span class="who">' . h($user) . '</span><form method="post" action="/logout" class="inline">'
         . csrf_field() . '<button class="link">Esci</button></form>' : '';
     header('Content-Type: text/html; charset=utf-8');
@@ -63,7 +65,7 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
 {$flash}
 {$body}
 </main>
-<script>
+<script nonce="{$nonce}">
 // Moduli con data-validate: controlla i campi prima dell'invio e li elenca tutti
 function formCheck(f) {
   var errs = [], first = null;

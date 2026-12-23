@@ -59,7 +59,14 @@ usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0
 sql()   { mariadb -N -B "$DB" -e "$1"; }
 
 valid_domain() { [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]]; }
-valid_email()  { [[ "$1" =~ ^[a-z0-9._%+-]+@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]]; }
+valid_email()  {
+  # La parte locale non deve iniziare/finire con un carattere speciale né contenere
+  # "..": diventa una cartella sotto /var/vmail/<dominio>/, e ".."/"." farebbero
+  # uscire dal percorso previsto.
+  local l="${1%@*}" d="${1#*@}"
+  [[ "$1" == *@* && "$l" =~ ^[a-z0-9]([a-z0-9._%+-]*[a-z0-9])?$ && "$l" != *..* \
+     && "$d" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]]
+}
 need() { [[ -n "${1:-}" ]] || usage 1; }
 
 domain_id() {
@@ -195,6 +202,10 @@ autoreply_apply() {
   while read -r a; do [[ -n "$a" ]] && addrs+=", $(sieve_str "$a")"; done \
     < <(sql "SELECT DISTINCT source FROM virtual_aliases WHERE destination='$email' AND active=1 AND source NOT LIKE '@%'")
   install -d -m 700 -o vmail -g vmail "$home" "$home/sieve"
+  # File temporaneo con nome casuale (mktemp usa O_EXCL): evito che un nome fisso
+  # tipo .tmp, già presente come link simbolico nella cartella della casella, faccia
+  # scrivere a root fuori posto.
+  local tmp; tmp="$(mktemp "$home/sieve/.autoreply.XXXXXX")"
   {
     echo "# Risponditore automatico di $email"
     echo "# Generato da mail-admin.sh il $(date '+%F %T'): non modificare a mano, usa il pannello o mail-admin.sh"
@@ -246,8 +257,8 @@ autoreply_apply() {
                              LENGTH(pattern)-LENGTH(REPLACE(pattern,'.','')) DESC, id")
       echo "}"
     done
-  } >"$f.tmp"
-  chown vmail:vmail "$f.tmp"; chmod 600 "$f.tmp"; mv -f "$f.tmp" "$f"
+  } >"$tmp"
+  chown vmail:vmail "$tmp"; chmod 600 "$tmp"; mv -f "$tmp" "$f"
   local out
   # sievec come root (deve leggere la configurazione di Dovecot), poi il compilato passa a vmail
   if ! out="$(sievec "$f" 2>&1)"; then
@@ -302,7 +313,10 @@ case "$cmd" in
     ok "Casella $a1 eliminata. I messaggi restano in $VMAIL_DIR/${a1#*@}/${a1%@*}" ;;
   user-enable|user-disable)
     need "$a1"; v=$([[ $cmd == user-enable ]] && echo 1 || echo 0)
-    sql "UPDATE virtual_users SET active=$v WHERE email='$a1'"; ok "$a1: attivo=$v" ;;
+    sql "UPDATE virtual_users SET active=$v WHERE email='$a1'"
+    # Disattivando, chiudo subito le sessioni già aperte (prima restavano collegate)
+    [[ $cmd == user-disable ]] && doveadm kick "$a1" >/dev/null 2>&1 || true
+    ok "$a1: attivo=$v" ;;
   user-quota)
     need "$a1"; need "$a2"; [[ "$a2" =~ ^[0-9]+$ ]] || die "Quota non valida: $a2"
     [[ -n "$(sql "SELECT id FROM virtual_users WHERE email='$a1'")" ]] || die "$a1 non esiste"

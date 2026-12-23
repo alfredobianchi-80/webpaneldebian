@@ -6,7 +6,9 @@ require __DIR__ . '/../app/layout.php';
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
-header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'");
+// script-src con nonce (niente 'unsafe-inline'): vale solo lo <script> del pannello
+// che porta il nonce di questa richiesta; un eventuale script iniettato non parte.
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . csp_nonce() . "'; style-src 'self'");
 
 start_session();
 $GLOBALS['modules'] = load_modules();

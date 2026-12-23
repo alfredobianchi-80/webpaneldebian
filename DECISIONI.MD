@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.11.1**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.11.2**
 
 ---
 
@@ -79,7 +79,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → **0.11.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → **0.11.2**.
 
 ## 6. Decisioni per area
 
@@ -288,3 +288,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.10.2 | Docker: nella scheda dell'app, pulsante «Apri nel file manager» accanto al percorso della cartella |
 | 0.11.0 | Autenticazione a due fattori: app TOTP con codice QR, codici di recupero, IP senza codice, scheda dell'utente, `panel-admin.sh`; le sessioni si chiudono quando l'utente viene eliminato, azzerato o cambia password; controllo dell'orologio del server |
 | 0.11.1 | Sicurezza (3 problemi critici trovati con l'analisi del 23/12): `.htaccess` nei siti disattivato per default (`WEB_ALLOWOVERRIDE`, era `All`), così un sito non può più dirottare il proprio PHP sul processo del pannello (utente `panel` = root via sudo) né su quello di un altro sito; `open_basedir` anche sul pool del pannello e sul pool predefinito/phpMyAdmin, come seconda barriera che regge anche con `.htaccess` riattivato (lo spazio dei dischi nella dashboard passa ora dall'helper `disk-usage`); cartella dei log dei siti di proprietà di `root` (prima del sito), per bloccare la scrittura di file di root tramite link simbolici; estesa la lista `disable_functions` dei pool dei siti |
+| 0.11.2 | Sicurezza (problemi medi/bassi dell'analisi del 23/12, esclusi phpMyAdmin/SSH/Webmin, da sistemare in seguito). Pannello: risolto lo stallo dell'helper con flussi grandi (stdout/stderr letti e stdin scritto in parallelo); `Content-Security-Policy` senza `'unsafe-inline'`, con nonce sugli script; `session.use_strict_mode`; confronto password a tempo costante anche quando l'utente non esiste; potatura periodica della tabella di audit; nessuna chiamata sudo prima del login; titolo pagina con escape. Nuovo sito: blocco se l'utente di sistema o il database collidono con un altro dominio. Database: nei `GRANT` il `_` del nome è trattato come carattere letterale (prima era un jolly, così l'utente di `a_b` poteva entrare anche in `axb`). Docker: controlli compose più severi (socket Docker/`use_api_socket`, `volumes_from`, `provider`, `network_mode`/`pid` `container:`, build privilegiata o con contesti/entitlement extra, hook di ciclo di vita privilegiati). `PANEL_ALLOWED_IPS` di default solo locale (`127.0.0.1 ::1`, prima aperto alle reti private). Posta: rifiutati gli indirizzi con `..` o punto iniziale/finale; file del risponditore scritto con nome casuale (niente scrittura di root tramite link simbolico); sessioni chiuse alla disattivazione della casella; corretto il refuso `mynetworks` (`127.0.0.0/9`→`/8`). Firewall: le vecchie regole ufw con lo stesso commento vengono rimosse prima di riscriverle, così cambiando porta o lista di IP non resta aperta la precedente |

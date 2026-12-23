@@ -112,6 +112,21 @@ ask_yes_no() {
 
 is_yes() { [[ "${1,,}" =~ ^(yes|y|si|s|true|1)$ ]]; }
 
+# Rimuove le regole ufw con il commento indicato. Da chiamare prima di aggiungerle
+# di nuovo: così rilanciando uno script dopo aver cambiato porta o lista di IP non
+# restano attive le vecchie regole (es. una "allow anywhere" o la porta precedente).
+ufw_del_comment() {
+  command -v ufw >/dev/null 2>&1 || return 0
+  local comment="$1" n
+  while :; do
+    n="$(ufw status numbered 2>/dev/null | awk -v c="# $comment" '
+          index($0, c) && match($0, /\[[ ]*[0-9]+\]/) {
+            s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s); print s; exit }')"
+    [[ -n "$n" ]] || break
+    ufw --force delete "$n" >/dev/null 2>&1 || break
+  done
+}
+
 # Nota: niente "tr </dev/urandom | head", con pipefail fallisce per SIGPIPE
 random_password() {
   local n="${1:-24}" p=""
