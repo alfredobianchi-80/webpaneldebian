@@ -16,6 +16,7 @@ Testati in container Debian 12 (bookworm) e Debian 13 (trixie) con systemd.
 
 ```
 linux-server-setup/
+├── install.sh                prima installazione guidata: chiede i servizi e lancia gli script 1-6
 ├── 01-ssh-webmin.sh          script 1
 ├── 02-web-stack.sh           script 2
 ├── 03-mail-server.sh         script 3
@@ -41,7 +42,33 @@ linux-server-setup/
     └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
 ```
 
-## Preparazione
+## Prima installazione guidata
+
+```bash
+# copia la cartella sul server (es. con scp in /root/setup) e poi:
+cd /root/setup
+sudo bash install.sh
+```
+
+`install.sh` chiede quali servizi installare (base e sicurezza, web e pannello, posta, FTP, Docker, DNS), poi solo
+le impostazioni che servono a quei servizi, con un valore già proposto. Mostra un riepilogo e, dopo la conferma,
+scrive `config/server.conf` e lancia nell'ordine gli script da `01` a `06`.
+
+- **Controlli**: ogni risposta viene verificata. Avvisa se le scelte su SSH potrebbero chiuderti fuori (il tuo IP non
+  è nell'elenco degli ammessi, nessun utente amministratore) e se il firewall non verrebbe attivato.
+- **Errori e interruzioni**: se uno script fallisce si può riprovare, saltarlo o fermarsi. Rilanciando `install.sh`
+  vengono riproposte le risposte già date e i servizi mancanti (stato in `/etc/server-setup/install-state`).
+- **Aggiungere un servizio in seguito**: rilancia `install.sh` e scegli solo quello. I servizi già installati sono
+  segnalati e non vengono rilanciati, a meno di sceglierli.
+- **Certificati**: senza un'email per Let's Encrypt, posta e FTP usano certificati autofirmati.
+- **Cartella**: se gli script si trovano in un percorso modificabile da altri utenti propone di copiarli in
+  `/root/setup`, perché altrimenti il pannello non potrebbe aggiornarsi da lì.
+- `sudo bash install.sh --config-only` prepara solo `config/server.conf`, senza installare nulla.
+
+Le impostazioni non richieste (es. limiti, percorsi, quote) restano quelle di `config/server.conf` e si cambiano lì.
+Chi preferisce fare tutto a mano può seguire i passi qui sotto.
+
+## Preparazione a mano
 
 ```bash
 # copia la cartella sul server (es. con scp) e poi:
@@ -58,6 +85,8 @@ sudo bash 01-ssh-webmin.sh
 sudo bash 02-web-stack.sh
 sudo bash 03-mail-server.sh
 sudo bash 04-ftp-server.sh
+sudo bash 05-docker.sh
+sudo bash 06-dns-server.sh
 ```
 
 Gli script si possono rilanciare: rigenerano le configurazioni e non toccano dati, siti e caselle.
@@ -487,8 +516,9 @@ Installato da `02-web-stack.sh` (con `INSTALL_PANEL="yes"`), oppure da solo con 
 
 - Indirizzo: `https://PANEL_IP:PANEL_PORT` (default porta 8085). `PANEL_IP` deve essere già configurato
   su un'interfaccia del server: lo script lo controlla all'inizio e si ferma se non lo trova.
-- Accesso consentito solo da `PANEL_ALLOWED_IPS` (se vuoto: `ADMIN_ALLOWED_IPS`, altrimenti solo reti private),
-  sia in Apache sia nel firewall.
+- Accesso consentito solo da `PANEL_ALLOWED_IPS` (se vuoto: `ADMIN_ALLOWED_IPS`, altrimenti solo il server stesso),
+  sia in Apache sia nel firewall. Nell'ultimo caso si apre con un tunnel SSH:
+  `ssh -L 8085:PANEL_IP:8085 utente@server`, poi `https://localhost:8085`.
 - Certificato autofirmato valido 10 anni: al primo accesso il browser chiede di accettarlo.
 - Primo utente `PANEL_ADMIN_USER` con password in `/root/.server-setup-secrets`.
   Altri utenti si creano dalla pagina *Utenti pannello* o da riga di comando:

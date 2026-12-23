@@ -23,11 +23,12 @@ PANEL_PORT="${PANEL_PORT:-8085}"
 PANEL_ALLOWED_IPS="${PANEL_ALLOWED_IPS:-${ADMIN_ALLOWED_IPS:-}}"
 # Default sicuro: solo loopback. Prima erano aperte tutte le reti private, ma su un
 # VPS la rete privata del provider può essere condivisa con altri clienti. Senza un
-# IP indicato il pannello si raggiunge via tunnel SSH (ssh -L $PANEL_PORT:127.0.0.1:$PANEL_PORT);
+# IP indicato il pannello si raggiunge via tunnel SSH (ssh -L $PANEL_PORT:$PANEL_IP:$PANEL_PORT):
+# la richiesta arriva allora dall'indirizzo del server stesso, che va quindi ammesso;
 # per l'accesso diretto imposta PANEL_ALLOWED_IPS (o ADMIN_ALLOWED_IPS) in server.conf.
 if [[ -z "$PANEL_ALLOWED_IPS" ]]; then
-  PANEL_ALLOWED_IPS="127.0.0.1 ::1"
-  warn "PANEL_ALLOWED_IPS non impostato: il pannello sarà raggiungibile solo da localhost (tunnel SSH). Imposta il tuo IP in server.conf per l'accesso diretto."
+  PANEL_ALLOWED_IPS="127.0.0.1 ::1${PANEL_IP:+ $PANEL_IP}"
+  warn "PANEL_ALLOWED_IPS non impostato: il pannello sarà raggiungibile solo dal server stesso (tunnel SSH). Imposta il tuo IP in server.conf per l'accesso diretto."
 fi
 PANEL_ADMIN_USER="${PANEL_ADMIN_USER:-admin}"
 PANEL_MFA="${PANEL_MFA:-yes}"
@@ -294,6 +295,10 @@ if command -v ufw &>/dev/null && [[ "$(ufw status)" == *"Status: active"* ]]; th
   # Tolgo le vecchie regole del pannello prima di riscriverle (cambio di IP o porta)
   ufw_del_comment "Server Panel"
   for src in $PANEL_ALLOWED_IPS; do
+    # Il traffico interno al server è sempre ammesso; un IPv6 non può raggiungere un
+    # PANEL_IP IPv4 (e viceversa) e ufw rifiuterebbe la regola
+    case "$src" in 127.*|::1|"$PANEL_IP") continue ;; esac
+    if [[ "$src" == *:* && "$PANEL_IP" != *:* || "$src" != *:* && "$PANEL_IP" == *:* ]]; then continue; fi
     ufw allow from "$src" to "$PANEL_IP" port "$PANEL_PORT" proto tcp comment "Server Panel" >/dev/null
   done
   ok "Firewall: porta $PANEL_PORT aperta per $PANEL_ALLOWED_IPS"

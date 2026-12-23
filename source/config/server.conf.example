@@ -1,6 +1,7 @@
 # =============================================================================
 # server.conf - Configurazione comune agli script
-# Copia questo file in config/server.conf e modifica i valori.
+# install.sh crea config/server.conf da questo modello, chiedendo i valori
+# principali. In alternativa copialo in config/server.conf e modificalo a mano.
 # =============================================================================
 
 # ---------- Generale --------------------------------------------------------
@@ -94,7 +95,7 @@ DMARC_RUA=""                           # email per i report DMARC (vuoto = nessu
 INSTALL_PANEL="yes"
 PANEL_IP=""                            # IP dedicato, già configurato sul server
 PANEL_PORT="8085"
-# IP/reti ammessi (vuoto = ADMIN_ALLOWED_IPS o, se vuoto, solo reti private)
+# IP/reti ammessi (vuoto = ADMIN_ALLOWED_IPS o, se vuoto, solo tramite tunnel SSH)
 PANEL_ALLOWED_IPS=""
 PANEL_ADMIN_USER="admin"               # primo utente (password generata)
 # Autenticazione a due fattori, obbligatoria per tutti gli utenti del pannello.

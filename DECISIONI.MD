@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 23/12/2026 - pannello versione **0.14.1**
+Ultimo aggiornamento: 23/12/2026 - pannello versione **0.15.0**
 
 ---
 
@@ -34,6 +34,7 @@ Sul server:
 | `/var/lib/server-panel` | database SQLite del pannello e sessioni |
 | `/etc/server-setup/sites/<host.dominio>.conf` | dati dei siti (scritti da `add-site.sh`, letti dal pannello) |
 | `/etc/server-setup/panel-mfa.key` | chiave che cifra le chiavi delle app di autenticazione: creata una volta, mai sovrascritta |
+| `/etc/server-setup/install-state` | servizi scelti in `install.sh`: `todo` (da completare) o `ok` |
 | `/etc/server-setup/panel-source` | cartella da cui aggiornare il pannello |
 | `/root/.server-setup-secrets` | password generate (mai mostrate a video) |
 | `/var/log/server-panel/job.log` | registro delle operazioni lunghe (aggiornamento, pacchetti) |
@@ -42,6 +43,7 @@ Sul server:
 
 | Script | Funzione |
 |--------|----------|
+| `install.sh` | prima installazione guidata: chiede servizi e impostazioni, scrive `server.conf`, lancia gli script 01-06 |
 | `01-ssh-webmin.sh` | SSH sicuro, firewall ufw, fail2ban, Webmin |
 | `02-web-stack.sh` | Apache, PHP-FPM multi versione (repo Sury), MariaDB, phpMyAdmin, pannello |
 | `03-mail-server.sh` | Postfix + Dovecot su MariaDB, DKIM, quote |
@@ -79,9 +81,19 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → **0.14.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → **0.15.0**.
 
 ## 6. Decisioni per area
+
+### Prima installazione (dalla 0.15.0)
+- `install.sh` non installa nulla da solo: scrive `config/server.conf` e lancia gli script 01-06, che restano utilizzabili
+  uno per uno. Sei voci, una per script; Webmin, phpMyAdmin e pannello sono domande dentro la voce relativa.
+- Domande in testo semplice (niente `whiptail`): funziona su ogni terminale. Tutte le domande prima, l'installazione dopo.
+- Preselezionati solo 01 e 02. Senza 01 avvisa che il firewall non viene attivato.
+- I valori `example.com` del modello non finiscono mai in `server.conf`. Senza email Let's Encrypt: `MAIL_SSL` e `FTP_SSL` a "no".
+- `server.conf` ha permessi 600; se esiste ne viene salvata una copia e si cambiano solo le chiavi chieste.
+- Gli aggiornamenti automatici di Debian (`apt-daily*`) sono fermati durante l'installazione, perché bloccano apt.
+- Per un nuovo servizio 07: aggiungerlo a `SERVICES`, `SCRIPT`, `NAME`, `DESC` e `MARK`, più le sue domande.
 
 ### Siti web
 - Struttura: `/home/web/<dominio>/<host>/{httpdocs,logs,tmp}`, utente `w_<dominio>`, pool PHP-FPM per sito.
@@ -333,3 +345,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.13.0 | Autorizzazioni «Creare account FTP temporanei» (pagina «FTP temporanei», `FTP_TEMP_MAX_DAYS`, `ftp-admin.sh free-add --temp` e `temp-list`) e «Gestire i risponditori» (pagina «Risponditori») |
 | 0.14.0 | Utenti: password modificabile dalla scheda, «Cambio password al prossimo accesso», data dell'ultimo cambio; conferma con il solo codice e solo per amministratori e proprio utente. FTP temporanei: cartella fissa, scadenza massima predefinita, proroga una volta sola, password, eliminazione, 5 giorni prima dell'eliminazione automatica; chi ha creato l'account visibile agli amministratori. Stato: «Posta (IMAP/POP3)» |
 | 0.14.1 | Database: corretti i nomi mostrati con le barre rovesciate in «Accesso a» (`asset\\_mynet\\_local`), con il collegamento che dava «Nome database non valido», e l'elenco «Utenti con accesso» vuoto nella scheda del database. Gli utenti abilitati da una rete con le versioni 0.11.2-0.14.0 non avevano accesso al database: corretto, e gli accessi già creati vengono riparati con l'aggiornamento (`db-admin.sh grants-fix`). «Togli accesso» toglie anche i permessi creati prima della 0.11.2 |
+| 0.15.0 | Nuovo `install.sh`: prima installazione guidata con scelta dei servizi, domande con controlli, riepilogo, ripresa dopo un errore o un'interruzione. Corretta l'installazione del pannello, che dalla 0.11.2 si fermava con il firewall attivo se `PANEL_ALLOWED_IPS` era vuoto (regola IPv6 verso un indirizzo IPv4), e l'accesso tramite tunnel SSH, che veniva rifiutato |
