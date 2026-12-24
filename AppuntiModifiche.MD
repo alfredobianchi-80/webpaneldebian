@@ -1,42 +1,115 @@
 
+# Appunti 23/12/2026
+- Versione di riferimento: 0.15.2
+
+- Aggiungere la voce "BACKUPs" nel menu
+	- Al comento nella pagina mettere la scritta "Funzionalità non ancora implementata"
+	- 
+
+- Aggiungere la voce "Schedulazione" nel menu
+	- Al comento nella pagina mettere la scritta "Funzionalità non ancora implementata"
+
+
+- Docker
+	- Pensare a come poter creare e memorizzare dei template
+		- In fase di creazione di una nuova APP deve essere possiibile selezionare uno di questi templati che precaricano il campo "file composer"
+		- deve essere possibile aggiungere, modificare, clonare ed eliminate i template
+		- deve essere possibile esportare ed importare un template
+		- campi da gestire
+			- identificativo template
+			- versione
+			- descrizione 
+			- file composer
+			- categoria
+			- superato (s/n)
+	- Pensare ad una opzione a livello app che permetta di eseguire un backup della cartella dati dell'app
+		- deve essere possibile impostare più backup per singola app
+		- per ogni backup deve essere specificabile
+			- Il periodo di esecuzione (ogni X ore, all'ora X, ecc)
+			- il percorso in cui eseguire la copia
+				- Può essere un percorso locale / un percorso FTP / un percorso FTPS
+			- Se creare un achivio zippato o copiare i file
+				- se zippato: data e ora nel nome dello zip
+				- se copiati i fle: dentro una cartella con data-ora nella destinazione indicata
+			- Quante copie di backup mantenere
+			- Lista dei backup eseguiti con data/ora, dimensione ed esito
+		- Questi backup dovranno essere visualizzati all'interno della pagina "BACKUPs" una volta implementata
+			- devono essere filtrati
+			- devono poter essere attivati o disattivati
+			- si può richiamare la scheda per modificare le impostazioni
+	- Pensare alla possibilità di clonare una app
+		- deve essere possibile cambiare nome/percorso
+		- sono mantenute le altre impostazioni (file composer e impostazioni backup)
+		- l'app nata da clonazione non sarà attivata
+
+- Funzionalità Schedulazione
+	- Pensare a fattibilità di gestire una pagina "Schedulazione" in cui permettere di schedulare l'esecuzione di script
+		- Ogni task può essere schedulato con le medesime regole previste dallo cron;
+		- Valutare se lasciare completamente libero il percorso dello script o se limitarlo solo ad alcune cartelle;
+		- valutare la tipologia di script lanciabili;
+		- valutare l'utente con vengono lanciati (uno uguale per tutti, root, o specificato per ogni task);
+		- Interfaccia
+			- Elenco dei task impostati con le relative informazioni
+				- utente creazione
+				- percorso
+				- nome script
+				- pianificazione
+				- Status
+			- possibilità di filtrare i dati
+			- Tasti "Nuovo Task", "Modifica", "Elimina", "Esegui Adesso", "Attiva/Disattiva"
+	
+- Pagina Backup
+	- appunti preliminari
+		- Interfaccia
+			- Elenco dei backup impostati, con i relativi dati:
+				- Tipo Elemento (es. "app docker", "cartella ftp", ecc..) 
+				- Utente creazione
+				- Pianificazione
+				- Data ed esito ultimo backup
+				- status
+				- destinazione
+				- file backup (zip, copia file, ecc..)
+				- dimensione backup
+			- Filtri vari
+			- Comandi vari
+
 
 # Appunti 23/12/2026
-- Versione di riferimento: 0.14.0
+- Versione di riferimento: 0.15.0
 
-- Scheda Utente
+- [FATTO] Passare a versione 0.15.1
+- [FATTO] Scheda Utente
 	- cambiare etichetta al campo "il tuo codice" in "il tuo codice MFA per autorizzazione modifica"
 
-- ftp
-	- per gli utenti con accesso limitato
+- [FATTO] ftp
+	- [FATTO] per gli utenti con accesso limitato
 		 - Permettere prolungamento scadenza solo se mancano meno di 2 giorni alla scadenza
-	- per gli utenti amministratori
+	- [FATTO] per gli utenti amministratori
 		- nella scheda dell'utente ftp mostrare l'informazione che la scadenza è stata prorogata o meno
-		
-
 
 # Appunti 23/12/2026
 - Versione di riferimento: 0.13.0
 
-- Account utente
+- [FATTO] Account utente
 	- Implementare opzione "Cambio password al prossimo accesso";
 	- salvare la data/ora di cambio password (mostrarla come colonna nell'elenco utenti)
 
-- Utenti Pannello
-	- Chiedere solo il codice per le variazioni (non più la password)
-	- Non richiedere nemmeno il codice per le seguenti operazioni eseguite da utenti amministratori:
+- [FATTO] Utenti Pannello
+	- [FATTO] Chiedere solo il codice per le variazioni (non più la password)
+	- [FATTO] Non richiedere nemmeno il codice per le seguenti operazioni eseguite da utenti amministratori:
 		- Per la creazione, modifica o cancellazione di un utente non amministratore
 		- Per la modifica (cambio gruppi, autorizzazioni, ip senza codice, associazione/disassociazione app), creazione o eliminazione di gruppi
 
-	- Implementare possibilità di cambiare la password di un utente su scheda utente
-	- Implementare opzione "Cambio password al prossimo accesso" su scheda utente
+	- [FATTO] Implementare possibilità di cambiare la password di un utente su scheda utente
+	- [FATTO] Implementare opzione "Cambio password al prossimo accesso" su scheda utente
 	
-	- La richiesta del codice resta necessaria per:
+	- [FATTO] La richiesta del codice resta necessaria per:
 		- la promozione ad amministratore di un utente
 		- la rimozione dei diritti di amministratore ad un utente
 		- le modifiche apportate ad un account amministrativo
 	
-- ftp
-	- per un utente con autorizzazione "Creare account FTP temporanei", permettere:
+- [FATTO] ftp
+	- [FATTO] per un utente con autorizzazione "Creare account FTP temporanei", permettere:
 		- scadenza di default la massima prevista;
 		- Permettere l'estenzione della scadenza per ultetiori 7 giorni una sola volta;
 		- Permettere la poasisbilità di reimpostare la password dell'account
@@ -45,20 +118,17 @@
 		
 		- utilizzare "/temporanei/nomeutente" come valore del parametro "cartella dentro" non modificabile
 		
-	- per utenti amministratori
+	- [FATTO] per utenti amministratori
 		- vedere quale utente ha creato l'account
 		- possibilità di modificare la password utente
 		
 	
 	
-- login
-	- Implementare il cambio password utente al login se l'opzione "Cambio password al prossimo accesso" è attiva sull'utente
+- [FATTO] login
+	- [FATTO] Implementare il cambio password utente al login se l'opzione "Cambio password al prossimo accesso" è attiva sull'utente
 		- dopo il cambio della pasword l'opzione va sull'account va rimosso
 		- Salvare data/ora di modifica della password
 	
-- Pagina "Stato"
-	- QUESITO: la voce per il servizio "posta (POP3)" non è previsto in quanto legato a quello imap?
-	- 
 
 
 	
