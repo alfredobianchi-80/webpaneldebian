@@ -55,7 +55,7 @@ function confirm_needed(array $u): bool { return is_me($u) || is_admin((int)$u['
 /** Codice di chi sta operando. $onAdmin: il campo serve solo se nel modulo si sceglie il gruppo Amministratori */
 function confirm_fields(bool $onAdmin = false): string {
     return '<div class="confirm"' . ($onAdmin ? ' data-confirm-admin="' . admin_group_id() . '"' : '') . '>' . (confirm_by_code()
-        ? '<label>Il tuo codice <input name="confirm_code" autocomplete="one-time-code" maxlength="12" required></label>'
+        ? '<label>Il tuo codice MFA per autorizzazione modifica <input name="confirm_code" autocomplete="one-time-code" maxlength="12" required></label>'
         : '<label>La tua password <input type="password" name="confirm_password" autocomplete="current-password" required></label>')
         . ($onAdmin ? '<p class="muted">Serve per creare o nominare un amministratore.</p>' : '') . '</div>';
 }

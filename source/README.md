@@ -637,7 +637,7 @@ amministratori.
 | Autorizzazione | Che cosa permette |
 |----------------|-------------------|
 | Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
-| Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola, eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
+| Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola e solo quando mancano meno di 2 giorni alla scadenza (o se è già passata), eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
 | Gestire i risponditori | pagina *Risponditori*: periodi e testi delle risposte automatiche di tutte le caselle |
 | Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
 
@@ -648,7 +648,7 @@ amministratori.
 - *FTP temporanei* e *Risponditori* compaiono solo a chi non ha già la sezione completa: gli amministratori usano *FTP* e *Posta*;
   chi vede tutte le pagine trova il risponditore nella pagina della casella.
 - La cartella di un account temporaneo eliminato resta: un nuovo account con lo stesso nome ne vede i file.
-- Nella sezione *FTP* gli amministratori vedono chi ha creato ogni account (dalla 0.14.0, anche come filtro) e possono cambiarne la password.
+- Nella sezione *FTP* gli amministratori vedono chi ha creato ogni account (dalla 0.14.0, anche come filtro) e possono cambiarne la password. Nella scheda di un account temporaneo vedono anche se la scadenza è già stata prorogata (dalla 0.15.1).
 - Le pagine non permesse non compaiono nel menu; se richieste a mano mostrano «Non hai l'autorizzazione» e finiscono nel registro.
 - I diritti valgono solo nel pannello: non dare agli utenti limitati le credenziali di SSH, Webmin o phpMyAdmin.
 - Se nessun amministratore riesce più a entrare: `sudo bash panel-admin.sh make-admin <utente>`. `panel-admin.sh users` elenca i diritti.

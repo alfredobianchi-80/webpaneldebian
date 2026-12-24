@@ -11,7 +11,7 @@ function ftp_temp_data(): array {
     $limits = null; $rows = [];
     foreach (helper_rows(['ftp', 'temp-list', current_user()]) as $r) {
         if ($r[0] === 'limits' && count($r) >= 4) $limits = array_slice($r, 1);
-        elseif ($r[0] === 'account' && count($r) >= 10) $rows[] = array_slice($r, 1);
+        elseif ($r[0] === 'account' && count($r) >= 12) $rows[] = array_slice($r, 1);
     }
     return [$limits, $rows];
 }
@@ -37,14 +37,15 @@ return [
             $days = $limits[0] ?? '7';
             $dayLabel = $days . ($days === '1' ? ' giorno' : ' giorni');
             $rows = '';
-            foreach ($accounts as [$user, $active, $expired, $expires, $da, $created, $path, $mode, $extended]) {
+            foreach ($accounts as [$user, $active, $expired, $expires, $da, $created, $path, $mode, $extended, $canExtend, $extendFrom]) {
                 $name = can('ftp.view') ? '<a href="/ftp/account?u=' . h(urlencode($user)) . '"><b>' . h($user) . '</b></a>' : '<b>' . h($user) . '</b>';
                 $rows .= '<tr><td>' . $name . '<br><small>creato ' . h($created) . '</small></td>'
                     . '<td><code>' . h($path) . '</code><br><small>' . h(FTP_MODES[$mode] ?? '') . '</small></td>'
                     . '<td>' . h($expires) . '<br><small>eliminazione: ' . h((int)$da > 0 && (int)$da % 1440 === 0 ? ($da === '1440' ? 'un giorno' : (int)$da / 1440 . ' giorni') . ' dopo' : ftp_delete_label($da))
-                    . ($extended === '1' ? '<br>già prorogata' : '') . '</small></td>'
+                    . ($extended === '1' ? '<br>già prorogata'
+                        : ($canExtend === '1' || $extendFrom === '-' ? '' : '<br>prorogabile dal ' . h($extendFrom))) . '</small></td>'
                     . '<td>' . ftp_state($active, $expired) . '</td><td class="actions">'
-                    . ($extended === '1' || $expires === '-' ? '' : button_form('/ftp-temp/extend', ['username' => $user], 'Proroga di ' . $dayLabel, 'small',
+                    . ($canExtend !== '1' ? '' : button_form('/ftp-temp/extend', ['username' => $user], 'Proroga di ' . $dayLabel, 'small',
                         "Prorogare la scadenza di $user di $dayLabel? Si può fare una volta sola."))
                     . '<details class="inline-details"><summary class="btn small">Password</summary><form method="post" action="/ftp-temp/passwd" data-busy>' . csrf_field()
                     . '<input type="hidden" name="username" value="' . h($user) . '"><input type="password" name="password" minlength="10" placeholder="vuota = generata" autocomplete="new-password">'
@@ -66,7 +67,7 @@ return [
 <label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <button class="btn primary">Crea account</button></form>
 <p class="muted">La cartella viene creata se manca. Alla scadenza l\'account non entra più e 5 giorni dopo viene eliminato: i file restano.
-La scadenza si può prorogare di ' . h($dayLabel) . ' una volta sola.</p>
+La scadenza si può prorogare di ' . h($dayLabel) . ' una volta sola, quando mancano meno di 2 giorni.</p>
 <script nonce="' . csp_nonce() . '">
 (function () {
   var d = document.getElementById("temp-dir"), u = d.form.elements.username;

@@ -209,6 +209,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
                     ? 'legato al sito <a href="/sites/view?fqdn=' . h(urlencode($site)) . '">' . h($site) . '</a> · <a href="/files/view?e=' . h(rawurlencode('site:' . $site)) . '">File</a>' : ($temp ? 'account temporaneo' : 'account libero')) . '</dd>'
                 . '<dt>Stato</dt><dd>' . ftp_state($active, $expired) . '</dd>'
                 . '<dt>Scadenza</dt><dd>' . ($expires === '-' ? 'nessuna' : h($expires)) . '</dd>'
+                . ($temp ? '<dt>Proroga</dt><dd>' . (($acc[12] ?? '0') === '1' ? 'scadenza già prorogata da chi ha creato l\'account' : 'scadenza non prorogata') . '</dd>' : '')
                 . '<dt>Eliminazione</dt><dd>' . h(ftp_delete_label($da)) . '</dd>'
                 . '<dt>Creato</dt><dd>' . h($created) . ($by !== '-' && $by !== '' ? ' da <b>' . h($by) . '</b>' : '') . '</dd></dl><div class="buttons">'
                 . ($expired === '1' ? '<span class="muted">Per riattivarlo imposta una nuova scadenza.</span> '

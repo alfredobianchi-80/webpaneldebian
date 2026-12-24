@@ -29,6 +29,7 @@
 #       eliminazione 5 giorni dopo la scadenza
 #   temp-list   <utente del pannello>               i suoi account (TSV)
 #   temp-extend <utente> --by <utente del pannello> proroga di FTP_TEMP_MAX_DAYS, una volta sola
+#       e solo se mancano meno di 2 giorni alla scadenza (o se è già passata)
 #   temp-passwd <utente> --by <utente del pannello> password da stdin
 #   temp-del    <utente> --by <utente del pannello> elimina l'account (i file restano)
 #       --by con user-add e free-add registra chi ha creato l'account
@@ -94,6 +95,7 @@ acc_dir() { echo "$ACC_ROOT/$1"; }
 TEMP_DAYS="${FTP_TEMP_MAX_DAYS:-7}"
 [[ "$TEMP_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || TEMP_DAYS=7
 TEMP_DELETE_AFTER=7200          # minuti: eliminati 5 giorni dopo la scadenza
+TEMP_EXTEND_DAYS=2              # la proroga è possibile solo se mancano meno di 2 giorni alla scadenza
 TEMP_DIR=temporanei             # sottocartella di FTP_DATA_ROOT
 valid_panel_user() { [[ "$1" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; }
 # Colonne aggiunte con la 0.13.0 e la 0.14.0: il pannello si può aggiornare senza rilanciare 04-ftp-server.sh
@@ -475,16 +477,20 @@ case "$cmd" in
     now="$(date +%s)"
     printf 'limits\t%s\t%s\t%s\n' "$TEMP_DAYS" "$(date -d "@$now" '+%F %H:%M')" "$(date -d "@$((now + TEMP_DAYS * 86400))" '+%F %H:%M')"
     sql "SELECT 'account', u.username, u.active, u.expired, IFNULL(DATE_FORMAT(u.expires,'%Y-%m-%d %H:%i'),'-'),
-        u.delete_after, DATE_FORMAT(u.created,'%Y-%m-%d %H:%i'), IFNULL(p.path,'-'), IFNULL(p.mode,'-'), u.extended
+        u.delete_after, DATE_FORMAT(u.created,'%Y-%m-%d %H:%i'), IFNULL(p.path,'-'), IFNULL(p.mode,'-'), u.extended,
+        IF(u.extended=0 AND u.expires < NOW() + INTERVAL $TEMP_EXTEND_DAYS DAY,1,0),
+        IFNULL(DATE_FORMAT(u.expires - INTERVAL $TEMP_EXTEND_DAYS DAY,'%Y-%m-%d %H:%i'),'-')
       FROM ftp_users u LEFT JOIN ftp_paths p ON p.username=u.username
       WHERE u.temp=1 AND BINARY u.created_by='$by' ORDER BY u.created DESC, u.username, p.id" ;;
 
   temp-extend)
     need_temp "$a1"
-    IFS=$'\t' read -r ext old new future < <(sql "SELECT extended, IFNULL(expires,'-'), IFNULL(expires + INTERVAL $TEMP_DAYS DAY,'-'),
-      IFNULL(expires + INTERVAL $TEMP_DAYS DAY > NOW(),0) FROM ftp_users WHERE username='$a1'")
+    IFS=$'\t' read -r ext old new future near from < <(sql "SELECT extended, IFNULL(expires,'-'), IFNULL(expires + INTERVAL $TEMP_DAYS DAY,'-'),
+      IFNULL(expires + INTERVAL $TEMP_DAYS DAY > NOW(),0), IFNULL(expires < NOW() + INTERVAL $TEMP_EXTEND_DAYS DAY,0),
+      IFNULL(DATE_FORMAT(expires - INTERVAL $TEMP_EXTEND_DAYS DAY,'%d/%m/%Y %H:%i'),'-') FROM ftp_users WHERE username='$a1'")
     [[ $ext == 0 ]] || die "La scadenza di $a1 è già stata prorogata una volta: per altro tempo chiedi a un amministratore"
     [[ $old != - ]] || die "$a1 non ha una scadenza"
+    [[ $near == 1 ]] || die "La scadenza di $a1 si può prorogare solo quando mancano meno di $TEMP_EXTEND_DAYS giorni: dal $from"
     [[ $future == 1 ]] || die "$a1 è scaduto da troppo tempo"
     # Un account già scaduto torna attivo; uno disattivato a mano da un amministratore resta disattivato
     sql "UPDATE ftp_users SET active=IF(expired=1,1,active), expired=0, expires='$new', extended=1 WHERE username='$a1' AND extended=0"
@@ -596,13 +602,13 @@ case "$cmd" in
   user-show)
     need_user "$a1"
     ensure_columns
-    IFS=$'\t' read -r u kind site access active expired expires da created by temp key < <(sql "SELECT username, kind,
+    IFS=$'\t' read -r u kind site access active expired expires da created by temp ext key < <(sql "SELECT username, kind,
       IF(site='','-',site), IF(access='','-',access), active, expired,
       IFNULL(DATE_FORMAT(expires,'%Y-%m-%d %H:%i'),'-'), delete_after,
-      DATE_FORMAT(created,'%Y-%m-%d %H:%i'), IF(created_by='','-',created_by), temp, IFNULL(sftp_key,'') FROM ftp_users WHERE username='$a1'")
+      DATE_FORMAT(created,'%Y-%m-%d %H:%i'), IF(created_by='','-',created_by), temp, extended, IFNULL(sftp_key,'') FROM ftp_users WHERE username='$a1'")
     fp=""; [[ -n "$key" ]] && fp="$(ssh-keygen -l -f /dev/stdin <<<"$key" 2>/dev/null || true)"
     if [[ $TSV == yes ]]; then
-      printf 'account\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$kind" "$site" "$access" "$active" "$expired" "$expires" "$da" "$created" "$by" "$temp"
+      printf 'account\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$kind" "$site" "$access" "$active" "$expired" "$expires" "$da" "$created" "$by" "$temp" "$ext"
       [[ -n "$fp" ]] && printf 'key\t%s\n' "$fp"
       sql "SELECT 'path', name, path, mode FROM ftp_paths WHERE username='$a1' ORDER BY id"
     else
@@ -610,6 +616,7 @@ case "$cmd" in
       [[ $kind == site ]] && echo "Accesso:     $(access_label "$access")"
       echo "Stato:       $([[ $expired == 1 ]] && echo scaduto || { [[ $active == 1 ]] && echo attivo || echo disattivato; })"
       echo "Scadenza:    ${expires/#-/nessuna}"
+      if [[ $temp == 1 ]]; then echo "Proroga:     $([[ $ext == 1 ]] && echo "già prorogata da chi ha creato l'account" || echo "non prorogata")"; fi
       echo "Eliminazione: $(case "$da" in -1) echo mai ;; 0) echo "alla scadenza" ;; *) echo "$da minuti dopo la scadenza" ;; esac)"
       echo "Creato:      $created$([[ $by == - ]] || echo " da $by")$([[ $temp == 0 ]] || echo " (temporaneo)")"
       echo "Chiave SFTP: ${fp:-nessuna}"
