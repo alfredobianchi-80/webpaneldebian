@@ -116,7 +116,8 @@ webpaneldebian/
 │   ├── lib/                  funzioni comuni
 │   └── panel/                pannello web, un modulo per sezione
 ├── Documentazione/           guide e immagini
-└── DECISIONI.MD              scelte di progetto e storia delle versioni
+├── DECISIONI.MD              scelte di progetto e storia delle versioni
+└── LICENSE                   licenza MIT
 ```
 
 ## Sicurezza
@@ -148,3 +149,8 @@ Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/REA
 
 Versione attuale: **0.15.0** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
 antivirus e webmail.
+
+## Licenza
+
+Distribuito con licenza [MIT](LICENSE): puoi usarlo, modificarlo e ridistribuirlo, anche a fini commerciali, mantenendo la nota
+di copyright. Il software è fornito senza garanzie.
