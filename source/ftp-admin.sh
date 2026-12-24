@@ -29,7 +29,8 @@
 #       eliminazione 5 giorni dopo la scadenza
 #   temp-list   <utente del pannello>               i suoi account (TSV)
 #   temp-extend <utente> --by <utente del pannello> proroga di FTP_TEMP_MAX_DAYS, una volta sola
-#       e solo se mancano meno di 2 giorni alla scadenza (o se è già passata)
+#       e solo da 2 giorni prima a 3 giorni dopo la scadenza; più tardi serve
+#       un amministratore (user-expire)
 #   temp-passwd <utente> --by <utente del pannello> password da stdin
 #   temp-del    <utente> --by <utente del pannello> elimina l'account (i file restano)
 #       --by con user-add e free-add registra chi ha creato l'account
@@ -96,6 +97,7 @@ TEMP_DAYS="${FTP_TEMP_MAX_DAYS:-7}"
 [[ "$TEMP_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || TEMP_DAYS=7
 TEMP_DELETE_AFTER=7200          # minuti: eliminati 5 giorni dopo la scadenza
 TEMP_EXTEND_DAYS=2              # la proroga è possibile solo se mancano meno di 2 giorni alla scadenza
+TEMP_REVIVE_DAYS=3              # un account scaduto da più giorni lo riattiva solo un amministratore (user-expire)
 TEMP_DIR=temporanei             # sottocartella di FTP_DATA_ROOT
 valid_panel_user() { [[ "$1" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; }
 # Colonne aggiunte con la 0.13.0 e la 0.14.0: il pannello si può aggiornare senza rilanciare 04-ftp-server.sh
@@ -478,20 +480,22 @@ case "$cmd" in
     printf 'limits\t%s\t%s\t%s\n' "$TEMP_DAYS" "$(date -d "@$now" '+%F %H:%M')" "$(date -d "@$((now + TEMP_DAYS * 86400))" '+%F %H:%M')"
     sql "SELECT 'account', u.username, u.active, u.expired, IFNULL(DATE_FORMAT(u.expires,'%Y-%m-%d %H:%i'),'-'),
         u.delete_after, DATE_FORMAT(u.created,'%Y-%m-%d %H:%i'), IFNULL(p.path,'-'), IFNULL(p.mode,'-'), u.extended,
-        IF(u.extended=0 AND u.expires < NOW() + INTERVAL $TEMP_EXTEND_DAYS DAY,1,0),
+        CASE WHEN u.expires <= NOW() - INTERVAL $TEMP_REVIVE_DAYS DAY THEN 'late'
+          WHEN u.extended=0 AND u.expires < NOW() + INTERVAL $TEMP_EXTEND_DAYS DAY THEN 'yes' ELSE 'no' END,
         IFNULL(DATE_FORMAT(u.expires - INTERVAL $TEMP_EXTEND_DAYS DAY,'%Y-%m-%d %H:%i'),'-')
       FROM ftp_users u LEFT JOIN ftp_paths p ON p.username=u.username
       WHERE u.temp=1 AND BINARY u.created_by='$by' ORDER BY u.created DESC, u.username, p.id" ;;
 
   temp-extend)
     need_temp "$a1"
-    IFS=$'\t' read -r ext old new future near from < <(sql "SELECT extended, IFNULL(expires,'-'), IFNULL(expires + INTERVAL $TEMP_DAYS DAY,'-'),
+    IFS=$'\t' read -r ext old new future near late from < <(sql "SELECT extended, IFNULL(expires,'-'), IFNULL(expires + INTERVAL $TEMP_DAYS DAY,'-'),
       IFNULL(expires + INTERVAL $TEMP_DAYS DAY > NOW(),0), IFNULL(expires < NOW() + INTERVAL $TEMP_EXTEND_DAYS DAY,0),
+      IFNULL(expires <= NOW() - INTERVAL $TEMP_REVIVE_DAYS DAY,0),
       IFNULL(DATE_FORMAT(expires - INTERVAL $TEMP_EXTEND_DAYS DAY,'%d/%m/%Y %H:%i'),'-') FROM ftp_users WHERE username='$a1'")
     [[ $ext == 0 ]] || die "La scadenza di $a1 è già stata prorogata una volta: per altro tempo chiedi a un amministratore"
     [[ $old != - ]] || die "$a1 non ha una scadenza"
     [[ $near == 1 ]] || die "La scadenza di $a1 si può prorogare solo quando mancano meno di $TEMP_EXTEND_DAYS giorni: dal $from"
-    [[ $future == 1 ]] || die "$a1 è scaduto da troppo tempo"
+    [[ $late == 0 && $future == 1 ]] || die "$a1 è scaduto da troppo tempo (limite: $TEMP_REVIVE_DAYS giorni): può riattivarlo solo un amministratore"
     # Un account già scaduto torna attivo; uno disattivato a mano da un amministratore resta disattivato
     sql "UPDATE ftp_users SET active=IF(expired=1,1,active), expired=0, expires='$new', extended=1 WHERE username='$a1' AND extended=0"
     sync_access "$a1"

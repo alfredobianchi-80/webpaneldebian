@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 24/12/2026 - pannello versione **0.15.1**
+Ultimo aggiornamento: 24/12/2026 - pannello versione **0.15.2**
 
 ---
 
@@ -81,7 +81,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → **0.15.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → **0.15.2**.
 
 ## 6. Decisioni per area
 
@@ -255,7 +255,9 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   cartella fissa `FTP_DATA_ROOT/temporanei/<account>`, scadenza entro `FTP_TEMP_MAX_DAYS` (7) giorni (predefinita la massima), una sola
   proroga di altrettanti giorni (`extended`), eliminazione dopo 7200 minuti (5 giorni). Chi li ha creati può prorogarli, cambiarne la
   password ed eliminarli, e vede solo i propri (`temp`, `created_by`). Dalla 0.15.1 la proroga è possibile solo se mancano meno di 2
-  giorni alla scadenza (`TEMP_EXTEND_DAYS`, controllo in `ftp-admin.sh`); resta possibile su un account scaduto e non ancora eliminato.
+  giorni alla scadenza (`TEMP_EXTEND_DAYS`, controllo in `ftp-admin.sh`); dalla 0.15.2 un account scaduto si
+  può prorogare solo entro 3 giorni (`TEMP_REVIVE_DAYS`): poi, fino all'eliminazione (5 giorni), lo riattiva solo un amministratore
+  impostando una nuova scadenza.
   La scheda dell'account indica se la proroga è stata usata; una scadenza cambiata da un amministratore non conta come proroga. `created_by` si registra per tutti gli account creati dal pannello.
 - **Risponditori** (`mail.autoreply`, dalla 0.13.0): tutte le caselle. Riquadri in comune con la pagina della casella
   (`mail_autoreply_html()`); chi non vede la posta usa `/autoreply`.
@@ -349,3 +351,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.14.1 | Database: corretti i nomi mostrati con le barre rovesciate in «Accesso a» (`asset\\_mynet\\_local`), con il collegamento che dava «Nome database non valido», e l'elenco «Utenti con accesso» vuoto nella scheda del database. Gli utenti abilitati da una rete con le versioni 0.11.2-0.14.0 non avevano accesso al database: corretto, e gli accessi già creati vengono riparati con l'aggiornamento (`db-admin.sh grants-fix`). «Togli accesso» toglie anche i permessi creati prima della 0.11.2 |
 | 0.15.0 | Nuovo `install.sh`: prima installazione guidata con scelta dei servizi, domande con controlli, riepilogo, ripresa dopo un errore o un'interruzione. Corretta l'installazione del pannello, che dalla 0.11.2 si fermava con il firewall attivo se `PANEL_ALLOWED_IPS` era vuoto (regola IPv6 verso un indirizzo IPv4), e l'accesso tramite tunnel SSH, che veniva rifiutato |
 | 0.15.1 | FTP temporanei: proroga solo quando mancano meno di 2 giorni alla scadenza; nella scheda dell'account FTP è indicato se la scadenza è stata prorogata. Utenti pannello: campo «Il tuo codice MFA per autorizzazione modifica» |
+| 0.15.2 | FTP temporanei: chi ha creato un account scaduto può prorogarlo solo entro 3 giorni dalla scadenza; dopo lo riattiva solo un amministratore con una nuova scadenza |

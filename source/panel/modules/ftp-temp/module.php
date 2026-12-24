@@ -42,10 +42,11 @@ return [
                 $rows .= '<tr><td>' . $name . '<br><small>creato ' . h($created) . '</small></td>'
                     . '<td><code>' . h($path) . '</code><br><small>' . h(FTP_MODES[$mode] ?? '') . '</small></td>'
                     . '<td>' . h($expires) . '<br><small>eliminazione: ' . h((int)$da > 0 && (int)$da % 1440 === 0 ? ($da === '1440' ? 'un giorno' : (int)$da / 1440 . ' giorni') . ' dopo' : ftp_delete_label($da))
-                    . ($extended === '1' ? '<br>già prorogata'
-                        : ($canExtend === '1' || $extendFrom === '-' ? '' : '<br>prorogabile dal ' . h($extendFrom))) . '</small></td>'
+                    . ($extended === '1' ? '<br>già prorogata' : '')
+                    . ($canExtend === 'late' ? '<br>scaduto da più di 3 giorni: può riattivarlo solo un amministratore'
+                        : ($extended === '1' || $canExtend === 'yes' || $extendFrom === '-' ? '' : '<br>prorogabile dal ' . h($extendFrom))) . '</small></td>'
                     . '<td>' . ftp_state($active, $expired) . '</td><td class="actions">'
-                    . ($canExtend !== '1' ? '' : button_form('/ftp-temp/extend', ['username' => $user], 'Proroga di ' . $dayLabel, 'small',
+                    . ($canExtend !== 'yes' ? '' : button_form('/ftp-temp/extend', ['username' => $user], 'Proroga di ' . $dayLabel, 'small',
                         "Prorogare la scadenza di $user di $dayLabel? Si può fare una volta sola."))
                     . '<details class="inline-details"><summary class="btn small">Password</summary><form method="post" action="/ftp-temp/passwd" data-busy>' . csrf_field()
                     . '<input type="hidden" name="username" value="' . h($user) . '"><input type="password" name="password" minlength="10" placeholder="vuota = generata" autocomplete="new-password">'
@@ -67,7 +68,8 @@ return [
 <label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
 <button class="btn primary">Crea account</button></form>
 <p class="muted">La cartella viene creata se manca. Alla scadenza l\'account non entra più e 5 giorni dopo viene eliminato: i file restano.
-La scadenza si può prorogare di ' . h($dayLabel) . ' una volta sola, quando mancano meno di 2 giorni.</p>
+La scadenza si può prorogare di ' . h($dayLabel) . ' una volta sola, da 2 giorni prima a 3 giorni dopo la scadenza;
+più tardi può riattivare l\'account solo un amministratore.</p>
 <script nonce="' . csp_nonce() . '">
 (function () {
   var d = document.getElementById("temp-dir"), u = d.form.elements.username;

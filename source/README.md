@@ -637,7 +637,7 @@ amministratori.
 | Autorizzazione | Che cosa permette |
 |----------------|-------------------|
 | Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
-| Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola e solo quando mancano meno di 2 giorni alla scadenza (o se è già passata), eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
+| Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola e solo da 2 giorni prima a 3 giorni dopo la scadenza (più tardi lo riattiva solo un amministratore, con una nuova scadenza), eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
 | Gestire i risponditori | pagina *Risponditori*: periodi e testi delle risposte automatiche di tutte le caselle |
 | Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
 
