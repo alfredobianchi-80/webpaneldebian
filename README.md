@@ -1,0 +1,150 @@
+<p align="center">
+  <img src="Documentazione/immagini/banner.svg" alt="Server Panel: da una Debian appena installata a un server completo, gestito dal browser" width="100%">
+</p>
+
+Script Bash che configurano un server **Debian 12 o 13** e un **pannello web** in italiano per gestirlo: siti, database,
+posta, FTP, Docker e DNS. Si installano solo i servizi che servono. Il pannello usa gli
+stessi script disponibili da terminale.
+
+**[Installazione](#installazione)** ·
+**[Il pannello](#il-pannello)** ·
+**[Servizi](#servizi)** ·
+**[Come funziona](#come-funziona)** ·
+**[Sicurezza](#sicurezza)** ·
+**[Documentazione](#documentazione)**
+
+![Pagina Stato del pannello: carico, memoria, disco ed elenco dei servizi con i pulsanti per gestirli](Documentazione/immagini/stato.png)
+
+## Installazione
+
+Serve una Debian 12 o 13 appena installata, con accesso root. Copia il repository in una cartella di root, per esempio
+`/root/webpaneldebian`, e avvia l'installazione guidata:
+
+```bash
+sudo -i
+apt update && apt install -y git
+git clone https://github.com/alfredobianchi-80/webpaneldebian.git /root/webpaneldebian
+cd /root/webpaneldebian/source
+bash install.sh
+```
+
+`install.sh` chiede quali servizi installare e le impostazioni necessarie, mostra un riepilogo e parte solo dopo la conferma.
+
+```mermaid
+flowchart LR
+    A["Scegli<br>i servizi"] --> B["Rispondi<br>alle domande"] --> C["Controlla<br>il riepilogo"] --> D["Installazione<br>script 01-06"] --> E["Apri<br>il pannello"]
+```
+
+Al termine il pannello risponde su `https://PANEL_IP:8085`, solo dagli indirizzi ammessi; se non ne hai indicati, si apre con un
+[tunnel SSH](source/README.md#pannello-web). La password del primo utente è in
+`/root/.server-setup-secrets`.
+
+> [!IMPORTANT]
+> Prima di chiudere la sessione SSH, apri un secondo terminale e verifica di riuscire a entrare.
+
+Se uno script si interrompe, o per aggiungere un servizio in seguito, basta rilanciare `install.sh`: ripropone le risposte già date.
+Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#preparazione-a-mano).
+
+## Il pannello
+
+| Siti web | Database |
+|:---:|:---:|
+| [![Elenco dei siti con PHP, protocollo, spazio e stato](Documentazione/immagini/siti.png)](Documentazione/immagini/siti.png) | [![Elenco dei database e modulo per crearne uno](Documentazione/immagini/database.png)](Documentazione/immagini/database.png) |
+| Siti PHP, statici o inoltrati a un'app, con HTTPS | Database dei siti o indipendenti, con accesso remoto |
+| **Posta** | **FTP** |
+| [![Caselle di un dominio con quota e spazio usato](Documentazione/immagini/posta.png)](Documentazione/immagini/posta.png) | [![Account FTP con tipo, accesso e scadenza](Documentazione/immagini/ftp.png)](Documentazione/immagini/ftp.png) |
+| Caselle, alias, quote e risponditore automatico | Account per sito o liberi, anche con scadenza |
+| **Docker** | **DNS** |
+| [![App Docker Compose con stato e porte](Documentazione/immagini/docker.png)](Documentazione/immagini/docker.png) | [![Record di una zona DNS](Documentazione/immagini/dns.png)](Documentazione/immagini/dns.png) |
+| App Compose, container, log e console | Zone, record e DNSSEC |
+
+Ci sono anche un file manager per siti, app Docker e percorsi FTP (qui sotto), l'aggiornamento del pannello da file zip e la gestione degli
+utenti con gruppi e autorizzazioni. *Le schermate mostrano dati di esempio.*
+
+![File manager aperto sulla cartella di un sito](Documentazione/immagini/file.png)
+
+## Servizi
+
+| Script | Che cosa installa | Porte aperte nel firewall |
+|--------|-------------------|---------------------------|
+| [`01-ssh-webmin.sh`](source/01-ssh-webmin.sh) | SSH, firewall ufw, fail2ban, aggiornamenti automatici, Webmin | 22, 10000 |
+| [`02-web-stack.sh`](source/02-web-stack.sh) | Apache, PHP-FPM in più versioni, MariaDB, phpMyAdmin, pannello | 80, 443, 8085 (solo IP ammessi) |
+| [`03-mail-server.sh`](source/03-mail-server.sh) | Postfix, Dovecot, firma DKIM, quote, risponditore | 25, 465, 587, 143, 993, 110, 995 |
+| [`04-ftp-server.sh`](source/04-ftp-server.sh) | Pure-FTPd solo cifrato (FTPS), SFTP con chiave | 21, 30000-30100 |
+| [`05-docker.sh`](source/05-docker.sh) | Docker Engine e Compose | nessuna: le app si pubblicano con un sito |
+| [`06-dns-server.sh`](source/06-dns-server.sh) | PowerDNS autorevole | 53 (TCP e UDP) |
+
+Sono le porte predefinite: SSH, Webmin, pannello e porte passive FTP si cambiano nella configurazione. La 3306 di MariaDB resta
+chiusa, a meno di attivare l'accesso remoto per singole reti.
+
+I servizi si gestiscono anche da terminale, come root:
+
+```bash
+cd /root/webpaneldebian/source
+bash add-site.sh esempio.it www --ssl --db            # sito con HTTPS e database
+bash mail-admin.sh user-add info@esempio.it           # casella di posta
+bash docker-admin.sh app-add gitea compose.yaml       # app Docker Compose
+bash dns-admin.sh zone-add esempio.it                 # zona DNS con i record di siti e posta
+```
+
+## Come funziona
+
+Il pannello non gira come root. Può eseguire un solo comando privilegiato, che controlla azione e argomenti e poi chiama gli
+stessi script usati da terminale.
+
+```mermaid
+flowchart TB
+    B["Browser<br>da un IP ammesso"] -->|"HTTPS, porta 8085"| P["Pannello PHP<br>utente «panel», senza privilegi"]
+    P -->|"sudo, un solo comando"| H["server-panel-helper<br>controlla azione e argomenti"]
+    T["Terminale<br>amministratore via SSH"] --> S
+    H --> S["Script di gestione<br>add-site, mail-admin, ftp-admin..."]
+    S --> W["Siti web<br>Apache, PHP-FPM"]
+    S --> D["Database<br>MariaDB"]
+    S --> M["Posta<br>Postfix, Dovecot"]
+    S --> F["FTP<br>Pure-FTPd"]
+    S --> K["App<br>Docker Compose"]
+    S --> N["DNS<br>PowerDNS"]
+```
+
+```text
+webpaneldebian/
+├── source/                   script e pannello, da copiare sul server
+│   ├── install.sh            installazione guidata
+│   ├── 01-…06-*.sh           uno script per servizio
+│   ├── *-admin.sh, add-site.sh, site-ctl.sh
+│   ├── config/               modello della configurazione
+│   ├── lib/                  funzioni comuni
+│   └── panel/                pannello web, un modulo per sezione
+├── Documentazione/           guide e immagini
+└── DECISIONI.MD              scelte di progetto e storia delle versioni
+```
+
+## Sicurezza
+
+- **Accesso al pannello**: solo dagli IP ammessi, con autenticazione a due fattori obbligatoria e blocco dopo 5 tentativi falliti.
+- **Diritti**: gli utenti possono avere la sola lettura o singole autorizzazioni; le modifiche finiscono nel registro.
+- **Siti**: ognuno ha il proprio pool PHP-FPM, che può accedere solo alle cartelle del sito.
+- **File manager**: ogni operazione gira in un ambiente isolato che contiene solo la cartella aperta.
+- **Docker**: le porte dei container restano su `127.0.0.1` e i file compose pericolosi vengono rifiutati.
+- **Password**: quelle generate dall'installazione non compaiono a video e sono leggibili solo da root.
+
+> [!WARNING]
+> Non inserire mai nel repository `source/config/server.conf`: contiene la configurazione reale del server ed è già escluso
+> da `.gitignore`.
+
+## Documentazione
+
+| Documento | Contenuto |
+|-----------|-----------|
+| [Documentazione tecnica](source/README.md) | tutti gli script, le opzioni e il pannello nel dettaglio |
+| [Modello di configurazione](source/config/server.conf.example) | ogni impostazione con la sua spiegazione |
+| [Presentazione del pannello](Documentazione/Presentazione-pannello-di-controllo.docx) | guida illustrata all'uso, in Word |
+| [Gitea su Docker](Documentazione/Guida-Gitea-Docker.docx) · [OpenProject su Docker](Documentazione/Guida-OpenProject-Docker.docx) | due app installate passo per passo, in Word |
+| [Decisioni di progetto](DECISIONI.MD) | perché le cose sono fatte così |
+
+Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/README.md#aggiungere-una-funzione).
+
+## Stato del progetto
+
+Versione attuale: **0.15.0** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+antivirus e webmail.
