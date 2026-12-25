@@ -81,7 +81,11 @@ use_mpm_event() {
     [[ -e "$m" ]] && a2dismod -q "$(basename "$m" .load)" >/dev/null
   done
   a2dismod -q mpm_prefork >/dev/null 2>&1 || true
-  a2enmod -q mpm_event proxy_fcgi setenvif rewrite headers ssl http2 expires remoteip >/dev/null
+  a2enmod -q mpm_event proxy_fcgi setenvif rewrite headers ssl http2 >/dev/null
+  # Utili ma non indispensabili: non riattivati se disattivati dall'amministratore
+  for m in expires remoteip; do
+    [[ -e "/var/lib/apache2/module/disabled_by_admin/$m" ]] || a2enmod -q "$m" >/dev/null
+  done
 }
 use_mpm_event
 # Nasconde versione di Apache e sistema operativo
@@ -110,12 +114,15 @@ cat >/etc/apache2/conf-available/web-root.conf <<CONF
     Options -Indexes +FollowSymLinks
     # AllowOverride None (predefinito): un .htaccess non può cambiare l'handler
     # PHP del sito. Con All un sito potrebbe eseguire il proprio codice su un
-    # altro processo FPM (pannello = root, o altri siti). Vedi WEB_ALLOWOVERRIDE.
+    # altro processo FPM (pannello = root, o altri siti). Vedi WEB_ALLOWOVERRIDE:
+    # "All" viene limitato da fcgi_guard alle direttive ammesse (lib/web.sh).
+    # Per un solo sito: add-site.sh <dominio> <host> --htaccess
     AllowOverride $WEB_ALLOWOVERRIDE
     Require all granted
 </Directory>
 CONF
 a2enconf -q web-root
+fcgi_guard
 
 # Rotazione dei log dei siti
 cat >/etc/logrotate.d/web-sites <<CONF

@@ -288,6 +288,7 @@ Listen $PANEL_IP:$PANEL_PORT https
 </VirtualHost>
 CONF
 a2ensite -q server-panel >/dev/null
+fcgi_guard
 reload_apache
 systemctl restart apache2
 

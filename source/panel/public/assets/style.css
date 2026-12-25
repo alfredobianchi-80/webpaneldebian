@@ -72,6 +72,10 @@ form.inline { display: inline; }
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .tabs a { padding: 4px 10px; border-radius: 6px; }
 .tabs a.active { background: #e0e7ff; }
+.page-tabs { flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.page-tabs a { padding: 8px 16px; border-radius: 6px 6px 0 0; font-weight: 600; }
+.scroll { max-height: 520px; overflow: auto; }
+table.params input, table.params select { margin: 0; max-width: 220px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin-bottom: 20px; }
 .tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .tile span { display: block; color: var(--muted); font-size: 13px; }
@@ -122,7 +126,6 @@ table.rules textarea { width: 100%; min-width: 260px; }
 .stack { display: flex; flex-direction: column; gap: 6px; }
 ul.files { max-height: 260px; overflow: auto; margin: 6px 0; }
 
-.subsection { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 4px; }
 h4 { margin: 14px 0 6px; font-size: 14px; }
 .job-details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
 

@@ -43,6 +43,56 @@ reload_apache() {
   systemctl reload-or-restart apache2
 }
 
+# ---------- .htaccess dei siti ------------------------------------------------
+# Con "AllowOverride All" un sito può mandare le proprie richieste a un altro
+# processo PHP-FPM (quello del pannello o di un altro sito). Perciò:
+#  - i .htaccess attivati per un sito accettano solo le direttive qui sotto;
+#    le altre (SetHandler, ProxyFCGISetEnvIf...) e quelle sconosciute (php_value)
+#    vengono ignorate, senza errore 500;
+#  - fcgi_guard toglie da ogni richiesta PHP_VALUE e PHP_ADMIN_VALUE: con quelle
+#    variabili (anche da RewriteRule [E=...]) si potrebbe annullare open_basedir,
+#    che impedisce al processo del pannello di eseguire i file di un sito.
+HTACCESS_DIRECTIVES="RewriteEngine RewriteOptions RewriteBase RewriteCond RewriteRule Redirect RedirectMatch \
+RedirectPermanent RedirectTemp ErrorDocument Header RequestHeader SetEnv UnsetEnv SetEnvIf SetEnvIfNoCase \
+BrowserMatch BrowserMatchNoCase AddType AddCharset AddDefaultCharset AddEncoding AddLanguage DefaultLanguage \
+AddOutputFilterByType FileETag AcceptPathInfo CGIPassAuth"
+
+# htaccess_rules <rientro>: righe da mettere in un blocco <Directory>
+htaccess_rules() {
+  echo "$1AllowOverride AuthConfig Indexes Limit Options=Indexes,FollowSymLinks,SymLinksIfOwnerMatch,MultiViews Nonfatal=All"
+  echo "$1AllowOverrideList $(xargs <<<"$HTACCESS_DIRECTIVES")"
+}
+
+fcgi_guard() {
+  local f=/etc/apache2/conf-available/server-setup-fcgi.conf
+  cat >"$f" <<'CONF'
+# Generato da server-setup - non togliere: senza queste righe un .htaccess può
+# annullare open_basedir e usare il processo PHP del pannello o di un altro sito.
+# <Location> viene applicato dopo i .htaccess, quindi non si può aggirare da lì.
+<Location "/">
+    ProxyFCGISetEnvIf "true" "!PHP_VALUE"
+    ProxyFCGISetEnvIf "true" "!PHP_ADMIN_VALUE"
+</Location>
+CONF
+  a2enconf -q server-setup-fcgi >/dev/null
+  # Installazioni con "AllowOverride All" per tutti i siti: stesse direttive ammesse
+  local w=/etc/apache2/conf-available/web-root.conf
+  if [[ -f "$w" ]] && grep -qE '^[[:space:]]*AllowOverride[[:space:]]+All[[:space:]]*$' "$w"; then
+    { while IFS= read -r l; do
+        if [[ "$l" =~ ^[[:space:]]*AllowOverride[[:space:]]+All[[:space:]]*$ ]]; then htaccess_rules "    "; else printf '%s\n' "$l"; fi
+      done <"$w"; } >"$w.tmp"
+    mv -f "$w.tmp" "$w"
+  fi
+}
+# I siti senza una scelta propria leggono i .htaccess? (WEB_ALLOWOVERRIDE applicato da 02-web-stack.sh)
+htaccess_default() {
+  local v; v="$(awk '$1=="AllowOverride"{print $2; exit}' /etc/apache2/conf-available/web-root.conf 2>/dev/null || true)"
+  if [[ -n "$v" && "${v,,}" != none ]]; then echo yes; else echo no; fi
+}
+
+# Moduli Apache attivi, senza il suffisso _module
+apache_loaded() { { apache2ctl -M 2>/dev/null || true; } | sed -n 's/^ *\([a-z0-9_]*\)_module .*/\1/p' | xargs; }
+
 ensure_certbot() {
   if ! command -v certbot &>/dev/null; then
     info "Installazione certbot (prima richiesta di certificato)"

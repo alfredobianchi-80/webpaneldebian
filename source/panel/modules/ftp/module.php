@@ -285,6 +285,7 @@ Ammessi solo percorsi dentro <code>' . h($info['ftp_free_roots'] ?? '') . '</cod
                 if ($gen) flash('ok', "Password generata per $user: $pw", 'Copiala ora: non verrà più mostrata.');
                 ftp_back_user($user);
             }
+            if (post('back') === 'site') redirect('/sites/view?fqdn=' . urlencode($site) . '#ftp');
             ftp_back($site);
         },
         'POST /ftp/free-add' => function () {

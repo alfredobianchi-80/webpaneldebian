@@ -81,7 +81,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → **0.15.2**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → **0.15.3**.
 
 ## 6. Decisioni per area
 
@@ -114,8 +114,15 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   intermedi (solo Let's Encrypt) e LEGGIMI con scadenza e nomi; **chiave privata solo se richiesta** con la casella
   apposita. Il certificato è quello indicato nel vhost. Ogni download è registrato nel registro del pannello.
   Serve il pacchetto `zip` (installato da `02-web-stack.sh` e `install-panel.sh`).
-- **Moduli richiesti**: ogni sito può indicare moduli PHP e Apache necessari (salvati in `MODULES_PHP`,
-  `MODULES_APACHE`); il pannello elenca i mancanti e come risolvere, senza installare nulla da solo.
+- **Moduli necessari** (dalla 0.15.3): quelli Apache per PHP, HTTPS, inoltro e `.htaccess` attivi sono rilevati da soli; gli altri
+  moduli PHP e Apache si indicano a mano (`MODULES_PHP`, `MODULES_APACHE`). Vale anche il nome del pacchetto (`php-mysql`):
+  si controllano le estensioni che contiene. Il pannello elenca stato e rimedio, senza installare nulla da solo.
+- **`.htaccess`** (dalla 0.15.3): scelta **per sito** (`HTACCESS` yes/no, vuoto = `WEB_ALLOWOVERRIDE`), spenta in partenza.
+  - Solo direttive ammesse (`AllowOverrideList`, elenco in `lib/web.sh`); le altre ignorate, non errore 500 (`Nonfatal=All`).
+  - **Mai `AllowOverride All`**: provato che con `RewriteRule [H=...,E=PHP_ADMIN_VALUE:open_basedir=/]` un sito diventa utente
+    `panel`, quindi root. `fcgi_guard` toglie `PHP_VALUE` e `PHP_ADMIN_VALUE` in un `<Location>` generale e limita anche
+    un eventuale `AllowOverride All` già presente; lo lanciano 02, `install-panel.sh` e `add-site.sh --htaccess`.
+- **Utente FTP del sito**: nome proposto `host.dominio` (al massimo 32 caratteri); se il sito non ne ha, si crea dalla sua scheda.
 
 ### Database
 - Più database per sito, chiamati `<prefisso del sito>_<nome>`; database anche non legati a siti.
@@ -216,7 +223,14 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Database di sistema** con uso, dimensione e tabelle.
 - **Moduli mancanti** di tutti i siti, con i siti che li richiedono; pulsante «Attiva» per i moduli già
   installati; installazione di pacchetti limitata a `phpX.Y-...` e `libapache2-mod-...`.
-- Altre sezioni verranno definite in seguito.
+- **Schede** (dalla 0.15.3): Dashboard (database di sistema, moduli mancanti), Apache (moduli, parametri PHP), Aggiornamenti
+  (pannello, file zip, ultima operazione). Una nuova sezione va nella scheda adatta (`SYS_TABS`).
+- **Moduli Apache**: si attivano e disattivano, tranne quelli necessari al server (`APACHE_REQUIRED`), quelli incompatibili con
+  PHP-FPM (mod_php, altri mpm) e quelli usati da un sito. Se la configurazione non è valida o Apache non riparte, si torna
+  da soli ai moduli di prima. `02-web-stack.sh` non riattiva `expires` e `remoteip` se disattivati a mano.
+- **Parametri PHP**: per versione, validi per tutti i siti; memoria, dimensione dei file e degli invii, file e campi per invio, tempi
+  di esecuzione e di ricezione, durata delle sessioni, errori a schermo, fuso orario. Solo i valori diversi dai predefiniti vanno in
+  `conf.d/95-server-setup-custom.ini`, che gli aggiornamenti non toccano. Il pannello ha valori propri.
 
 ### Pannello: autenticazione a due fattori (dalla 0.11.0)
 - Codici TOTP (SHA-1, 6 cifre, 30 secondi: gli unici valori sicuri con Microsoft Authenticator). Solo per il pannello.
@@ -352,3 +366,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.15.0 | Nuovo `install.sh`: prima installazione guidata con scelta dei servizi, domande con controlli, riepilogo, ripresa dopo un errore o un'interruzione. Corretta l'installazione del pannello, che dalla 0.11.2 si fermava con il firewall attivo se `PANEL_ALLOWED_IPS` era vuoto (regola IPv6 verso un indirizzo IPv4), e l'accesso tramite tunnel SSH, che veniva rifiutato |
 | 0.15.1 | FTP temporanei: proroga solo quando mancano meno di 2 giorni alla scadenza; nella scheda dell'account FTP è indicato se la scadenza è stata prorogata. Utenti pannello: campo «Il tuo codice MFA per autorizzazione modifica» |
 | 0.15.2 | FTP temporanei: chi ha creato un account scaduto può prorogarlo solo entro 3 giorni dalla scadenza; dopo lo riattiva solo un amministratore con una nuova scadenza |
+| 0.15.3 | Scheda del sito: creazione dell'utente FTP se manca, `.htaccess` attivabili per sito, moduli Apache necessari rilevati e verificati; corretto `php-mysql` segnalato come mancante anche se installato (e gli altri nomi di pacchetto). Nuovo sito: utente FTP proposto `host.dominio`. Sistema diviso in schede (Dashboard, Apache, Aggiornamenti), con moduli Apache da attivare o disattivare e parametri PHP. Sicurezza: con `WEB_ALLOWOVERRIDE="All"` un sito poteva ancora arrivare al processo del pannello, corretto |

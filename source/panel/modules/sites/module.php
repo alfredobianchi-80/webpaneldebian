@@ -140,6 +140,18 @@ function sites_db_bytes(array $s, array $dbs): ?int {
     return $tot;
 }
 
+/** Il sito legge i .htaccess? Senza scelta propria vale l'impostazione del server */
+function sites_htaccess(array $s): bool {
+    $v = $s['HTACCESS'] ?? '';
+    return ($v !== '' ? $v : (server_info()['htaccess_default'] ?? 'no')) === 'yes';
+}
+/** Nome proposto per l'utente FTP: host.dominio, al massimo 32 caratteri */
+function sites_ftp_name(string $fqdn): string { return rtrim(substr($fqdn, 0, 32), '.-'); }
+
+/** Motivi per cui un modulo serve al sito (colonna "motivi" di modules-check) */
+const SITES_MOD_WHY = ['richiesto' => 'indicato qui sotto', 'php' => 'PHP del sito', 'https' => 'HTTPS',
+    'inoltro' => 'inoltro alla porta locale', 'htaccess' => 'file .htaccess'];
+
 /** Elenco di moduli dal modulo web: nomi separati da spazi o virgole; null se non valido */
 function sites_modules_post(string $k): ?string {
     $l = array_values(array_unique(array_filter(preg_split('/[\s,]+/', post($k)))));
@@ -152,7 +164,7 @@ return [
     'id' => 'sites', 'title' => 'Siti web', 'path' => '/sites', 'order' => 20,
     'access' => [
         'GET /sites' => 'sites.view', 'POST /sites/du' => 'sites.view', 'GET /sites/new' => 'sites.manage', 'POST /sites/new' => 'sites.manage',
-        'GET /sites/view' => 'sites.view', 'POST /sites/update' => 'sites.manage', 'POST /sites/modules' => 'sites.manage',
+        'GET /sites/view' => 'sites.view', 'POST /sites/update' => 'sites.manage', 'POST /sites/modules' => 'sites.manage', 'POST /sites/htaccess' => 'sites.manage',
         'POST /sites/ssl' => 'sites.manage', 'POST /sites/enable' => 'sites.manage', 'POST /sites/db-credentials' => 'sites.secrets',
         'POST /sites/cert' => 'sites.secrets', 'POST /sites/disable' => 'sites.manage', 'POST /sites/delete' => 'sites.manage',
     ],
@@ -251,12 +263,33 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
 <label class="check"><input type="checkbox" name="db" value="1"' . $chk('db') . '> Crea un database MariaDB dedicato</label>'
                 . (($info['ftp'] ?? 'no') === 'yes' ? '
 <label class="check"><input type="checkbox" name="ftp" value="1"' . $chk('ftp') . '> Crea un utente FTP con accesso a tutto il sito</label>
-<div class="row"><label>Utente FTP <input name="ftp_user" value="' . h($d['ftp_user']) . '" pattern="[a-z0-9][a-z0-9._\-]{2,31}" placeholder="es. mario.rossi"
- data-required-with="ftp" data-hint="3-32 caratteri: lettere minuscole, numeri, . _ -"></label>
+<div class="row"><label>Utente FTP <input name="ftp_user" value="' . h($d['ftp_user']) . '" pattern="[a-z0-9][a-z0-9._\-]{2,31}" placeholder="host.dominio"
+ data-required-with="ftp" data-ftp-name data-hint="3-32 caratteri: lettere minuscole, numeri, . _ -"></label>
 <label>Password FTP (vuota = generata) <input type="password" name="ftp_password" minlength="10" autocomplete="new-password"
  data-hint="almeno 10 caratteri"></label></div>'
                     . ($d['ftp'] === '1' ? '<p class="muted">Per sicurezza la password FTP non viene conservata: inseriscila di nuovo o lasciala vuota per generarla.</p>' : '') : '') . '
-<div class="buttons"><button class="btn primary">Crea sito</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form>',
+<div class="buttons"><button class="btn primary">Crea sito</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form>
+<script nonce="' . csp_nonce() . '">
+// Utente FTP proposto: host.dominio, finché non viene scritto a mano
+(function () {
+  var u = document.querySelector("[data-ftp-name]");
+  if (!u) return;
+  var f = u.form, last = "";
+  function name() {
+    var h = f.elements.host.value.trim().toLowerCase(), d = f.elements.domain.value.trim().toLowerCase();
+    return h && d ? (h + "." + d).slice(0, 32).replace(/[.-]+$/, "") : "";
+  }
+  function fill() {
+    if (u.value !== "" && u.value !== last) return;
+    last = name(); u.value = last; u.classList.remove("invalid");
+  }
+  if (u.value === name()) last = u.value;
+  f.elements.host.addEventListener("input", fill);
+  f.elements.domain.addEventListener("input", fill);
+  f.elements.domain.addEventListener("change", fill);
+  fill();
+})();
+</script>',
                 ['Siti web' => '/sites', 'Nuovo' => '']);
         },
 
@@ -279,6 +312,7 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
             $root = sites_docroot_post();
             if ($root === null) $err[] = 'Radice non valida: percorso dentro httpdocs, es. public';
             $ftp = post('ftp') === '1'; $ftpUser = strtolower(post('ftp_user')); $ftpPw = (string)($_POST['ftp_password'] ?? ''); $ftpGen = false;
+            if ($ftp && $ftpUser === '' && $host !== '' && $domain !== '') $ftpUser = sites_ftp_name("$host.$domain");
             if ($ftp) {
                 if ($ftpUser === '') $err[] = 'Utente FTP: campo obbligatorio se si crea l\'utente FTP';
                 elseif (!preg_match('/^[a-z0-9][a-z0-9._-]{2,31}$/', $ftpUser)) $err[] = 'Nome utente FTP non valido (3-32 caratteri: lettere minuscole, numeri, . _ -)';
@@ -324,31 +358,52 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
                 $tabs .= '<a href="/sites/view?' . h($q) . '&log=' . $k . '#log"' . ($k === $log ? ' class="active"' : '') . '>' . h($label) . '</a>';
             }
             $f = ['fqdn' => $fqdn];
-            // Moduli PHP/Apache richiesti dal sito e verifica di quelli mancanti
+            // Moduli PHP e Apache necessari al sito, con quelli mancanti
             $modPhp = $s['MODULES_PHP'] ?? ''; $modApache = $s['MODULES_APACHE'] ?? '';
-            $modBox = '';
-            if ($modPhp !== '' || $modApache !== '') {
-                $chk = helper(['site-ctl', $s['DOMAIN'], $s['HOST'], 'modules-check']);
-                if (!$chk['ok']) {
-                    $modBox = '<div class="flash error"><strong>Verifica dei moduli non riuscita.</strong><pre>' . h(trim($chk['err'] ?: $chk['out'])) . '</pre></div>';
-                } else {
-                    $miss = ''; $okList = [];
-                    foreach (preg_split('/\R/', trim($chk['out'])) as $l) {
-                        $c = explode("\t", $l);
-                        if (count($c) < 4) continue;
-                        [$type, $name, $state, $hint] = $c;
-                        if ($state === 'ok') { $okList[] = "$type $name"; continue; }
-                        $label = ['nophp' => 'il sito non usa PHP', 'disabled' => 'presente ma non attivo', 'missing' => 'mancante'][$state] ?? $state;
-                        $miss .= '<tr><td>' . h($type) . '</td><td><code>' . h($name) . '</code></td><td><span class="badge off">' . h($label) . '</span></td>'
-                            . '<td>' . ($hint !== '-' ? '<small>' . h($hint) . '</small>' : '') . '</td></tr>';
-                    }
-                    $modBox = $miss === ''
-                        ? '<div class="flash ok"><strong>Tutti i moduli richiesti sono presenti' . (($s['PHP'] ?? 'no') !== 'no' ? ' (PHP ' . h($s['PHP']) . ')' : '') . '.</strong></div>'
-                        : '<div class="flash warn"><strong>Moduli mancanti</strong>'
-                          . '<table><tr><th>Tipo</th><th>Modulo</th><th>Stato</th><th>Come risolvere</th></tr>' . $miss . '</table>'
-                          . ($okList ? '<p><small>Presenti: ' . h(implode(', ', $okList)) . '</small></p>' : '') . '</div>';
+            $chk = helper(['site-ctl', $s['DOMAIN'], $s['HOST'], 'modules-check']);
+            if (!$chk['ok']) {
+                $modBox = '<div class="flash error"><strong>Verifica dei moduli non riuscita.</strong><pre>' . h(trim($chk['err'] ?: $chk['out'])) . '</pre></div>';
+            } else {
+                // prima i moduli mancanti, poi quelli presenti
+                $bad = ''; $good = ''; $nbad = 0;
+                foreach (preg_split('/\R/', trim($chk['out'])) as $l) {
+                    $c = explode("\t", $l);
+                    if (count($c) < 6) continue;
+                    [$type, $name, $state, $hint, , $why] = $c;
+                    $why = implode(', ', array_map(fn($w) => SITES_MOD_WHY[$w] ?? $w, explode(',', $why)));
+                    $label = ['ok' => 'attivo', 'nophp' => 'il sito non usa PHP', 'disabled' => 'presente ma non attivo', 'missing' => 'mancante'][$state] ?? $state;
+                    $row = '<tr><td>' . h($type) . '</td><td><code>' . h($name) . '</code></td><td>' . h($why) . '</td><td>' . badge($state === 'ok', $label, $label)
+                        . ($state !== 'ok' && $hint !== '-' ? '<br><small>' . h($hint) . '</small>' : '') . '</td></tr>';
+                    if ($state === 'ok') $good .= $row; else { $bad .= $row; $nbad++; }
                 }
+                if ($bad . $good === '') $modBox = '<p>Nessun modulo necessario.</p>';
+                else $modBox = ($nbad === 0 ? '<div class="flash ok"><strong>Tutti i moduli necessari sono attivi.</strong></div>'
+                    : '<div class="flash warn"><strong>Moduli mancanti: ' . $nbad . '.</strong> ' . link_if('/system?tab=dashboard#modules', 'Attivali o installali da Sistema', '', '') . '</div>')
+                    . '<table><tr><th>Tipo</th><th>Modulo</th><th>Serve per</th><th>Stato</th></tr>' . $bad . $good . '</table>';
             }
+            // Account FTP del sito: se non ce ne sono, si può creare da qui
+            $hasFtp = (server_info()['ftp'] ?? 'no') === 'yes';
+            $ftpAcc = $hasFtp ? helper_rows(['ftp-user-list', $fqdn]) : [];
+            $ftpBox = '';
+            if ($hasFtp && !$ftpAcc) $ftpBox = only('/ftp/add', '
+<section class="card" id="ftp"><h2>Utente FTP</h2>
+<p class="muted">Il sito non ha ancora un utente FTP. Dopo la creazione si apre la scheda dell\'account.</p>
+<form method="post" action="/ftp/add" data-busy>' . csrf_field() . '<input type="hidden" name="site" value="' . h($fqdn) . '"><input type="hidden" name="back" value="site">
+<div class="row"><label>Nome utente <input name="username" value="' . h(sites_ftp_name($fqdn)) . '" pattern="[a-z0-9][a-z0-9._\-]{2,31}" required></label>
+<label>Accesso <select name="access">' . implode('', array_map(fn($k, $l) => '<option value="' . h($k) . '">' . h($l) . '</option>', array_keys(FTP_ACCESS), FTP_ACCESS)) . '</select></label>
+<label>Password (vuota = generata) <input type="password" name="password" minlength="10" autocomplete="new-password"></label></div>
+<button class="btn primary">Crea utente FTP</button></form></section>');
+            // .htaccess (un sito con inoltro non li usa)
+            $hta = sites_htaccess($s);
+            $htaBox = ($s['PROXY'] ?? '') !== '' ? '' : '
+<section class="card" id="htaccess"><h2>File .htaccess</h2>
+<p>' . badge($hta, 'letti', 'ignorati') . (($s['HTACCESS'] ?? '') === '' ? ' <small class="muted">(impostazione generale del server)</small>' : '') . '</p>
+<p class="muted">Servono alle app che li usano per gli indirizzi, come WordPress, Laravel o Joomla. Se attivi, valgono riscritture,
+reindirizzamenti, intestazioni, pagine di errore, cache, tipi di file e protezione con password. Per sicurezza le altre direttive
+(per esempio <code>SetHandler</code> e <code>php_value</code>) vengono ignorate: i valori di PHP si cambiano in Sistema.</p>'
+                . ($hta ? button_form('/sites/htaccess', ['fqdn' => $fqdn, 'on' => '0'], 'Disattiva .htaccess', 'warn', "Ignorare i file .htaccess di $fqdn? Le regole che contengono non varranno più.")
+                        : button_form('/sites/htaccess', ['fqdn' => $fqdn, 'on' => '1'], 'Attiva .htaccess', 'primary')) . '
+</section>';
             page($fqdn, '
 <div class="grid2">
 <section class="card"><h2>Dati</h2>
@@ -378,8 +433,8 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
 </dl>
 <p><a href="' . h(($ssl ? 'https://' : 'http://') . $fqdn) . '" target="_blank" rel="noopener">Apri il sito ↗</a>'
                 . ' · <a href="/files/view?e=' . h(rawurlencode('site:' . $fqdn)) . '">File</a> · <a href="/files/view?e=' . h(rawurlencode('logs:' . $fqdn)) . '">File di log</a>'
-                . ((server_info()['ftp'] ?? 'no') === 'yes'
-                    ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count(helper_rows(['ftp-user-list', $fqdn])) . ')</a>' : '') . '</p>'
+                . ($hasFtp
+                    ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count($ftpAcc) . ')</a>' : '') . '</p>'
                 . ($ssl && can_do('/sites/cert') ? '<h3>Certificato HTTPS</h3>
 <form method="post" action="/sites/cert" class="cert-dl">' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
 <label class="check"><input type="checkbox" name="key" value="1"> includi la chiave privata</label>
@@ -411,13 +466,15 @@ va scaricata solo se serve (per esempio per usare il certificato su un altro ser
 <label class="check"><input type="checkbox" name="db" value="1"> Elimina anche il database</label>
 <button class="btn danger">Elimina</button></form></details>
 </section>') . '</div>
-<section class="card" id="modules"><h2>Moduli richiesti dal sito</h2>
-<p class="muted">Elenca i moduli di cui il sito ha bisogno (separati da spazio o virgola): il pannello controlla che ci siano
-e indica quelli mancanti. I moduli PHP sono verificati sulla versione PHP del sito' . (($s['PHP'] ?? 'no') !== 'no' ? ' (' . h($s['PHP']) . ')' : '') . '.</p>
-' . ($modBox === '' && !can_do('/sites/modules') ? '<p>Nessun modulo indicato.</p>' : $modBox) . only('/sites/modules', '
+' . $ftpBox . $htaBox . '
+<section class="card" id="modules"><h2>Moduli necessari al sito</h2>
+<p class="muted">I moduli Apache necessari alla configurazione del sito' . ($hta ? ' e al suo <code>.htaccess</code>' : '') . ' sono rilevati da soli. Se il sito ne usa altri, indicali qui sotto
+(separati da spazio o virgola): vanno bene i nomi dei moduli (<code>mysqli</code>) e dei pacchetti (<code>php-mysql</code>).
+I moduli PHP sono verificati sulla versione PHP del sito' . (($s['PHP'] ?? 'no') !== 'no' ? ' (' . h($s['PHP']) . ')' : '') . '.</p>
+' . $modBox . only('/sites/modules', '
 <form method="post" action="/sites/modules" data-busy>' . csrf_field() . '<input type="hidden" name="fqdn" value="' . h($fqdn) . '">
-<div class="row"><label>Moduli PHP <input name="mod_php" value="' . h($modPhp) . '" placeholder="es. intl gd mysqli zip"></label>
-<label>Moduli Apache <input name="mod_apache" value="' . h($modApache) . '" placeholder="es. rewrite headers expires"></label></div>
+<div class="row"><label>Altri moduli PHP <input name="mod_php" value="' . h($modPhp) . '" placeholder="es. intl gd mysqli zip"></label>
+<label>Altri moduli Apache <input name="mod_apache" value="' . h($modApache) . '" placeholder="es. rewrite headers expires"></label></div>
 <button class="btn primary">Salva e verifica</button></form>') . '</section>
 <section class="card" id="log"><h2>Log <small>(ultime 200 righe)</small></h2><nav class="tabs">' . $tabs . '</nav>
 <pre class="log">' . h(trim($lines['ok'] ? $lines['out'] : $lines['err']) ?: '(nessuna riga)') . '</pre></section>',
@@ -450,6 +507,12 @@ e indica quelli mancanti. I moduli PHP sono verificati sulla versione PHP del si
             }
             run_action('Moduli richiesti da ' . $s['FQDN'], ['site-ctl', $s['DOMAIN'], $s['HOST'], 'modules', '--php', $php, '--apache', $apache]);
             redirect($back);
+        },
+        'POST /sites/htaccess' => function () {
+            $s = sites_current();
+            $on = post('on') === '1';
+            run_action(($on ? 'Attivazione' : 'Disattivazione') . ' dei .htaccess di ' . $s['FQDN'], ['site-add', $s['DOMAIN'], $s['HOST'], $on ? '--htaccess' : '--no-htaccess']);
+            redirect('/sites/view?fqdn=' . urlencode($s['FQDN']) . '#htaccess');
         },
         'POST /sites/ssl' => function () {
             $s = sites_current();

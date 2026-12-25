@@ -16,6 +16,15 @@
 #                             ricarica PHP-FPM e Apache
 #   mod-enable php <X.Y> <modulo> | mod-enable apache <modulo>
 #                             attiva un modulo già installato
+#   mod-disable apache <modulo>
+#                             disattiva un modulo Apache (non quelli necessari al
+#                             server o ai siti)
+#   apache-modules [--tsv]    moduli Apache installati: attivi o no, e perché non si
+#                             possono cambiare (necessario, incompatibile, siti)
+#   php-params <X.Y>          parametri PHP dei siti: valore attuale e predefinito
+#   php-params-set <X.Y> <nome>=<valore>...
+#                             modifica i parametri (file 95-server-setup-custom.ini)
+#   php-params-reset <X.Y>    torna ai valori predefiniti
 #
 # Aggiornamento da file zip (i file di origine, cioè il contenuto di "source"):
 #   upload-check <file.zip>   controlla lo zip e lo scompatta in un'area di prova
@@ -87,6 +96,108 @@ downgrade_problem() {
   if [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && dpkg --compare-versions "$new" ge 0.12.0; then return 0; fi
   list="$(cd / && runuser -u panel -- php "$cli" limited)" || { echo "impossibile leggere gli utenti del pannello: non installo una versione precedente alla 0.12.0"; return; }
   [[ -z "$list" ]] || echo "la versione $new non conosce i diritti limitati: questi utenti diventerebbero amministratori: $(xargs <<<"$list"). Eliminali prima di tornare indietro"
+}
+
+# ---------- Moduli Apache ----------------------------------------------------
+# Senza questi non funzionano il pannello, i siti PHP o l'HTTPS: mai disattivati
+APACHE_REQUIRED="mpm_event alias authn_core authz_core authz_host dir env headers http2 mime proxy proxy_fcgi rewrite setenvif socache_shmcb ssl"
+# Con PHP-FPM si usa mpm_event: mod_php e gli altri mpm fermerebbero Apache
+APACHE_INCOMPATIBLE='^(mpm_(prefork|worker|itk)|php[0-9.]*)$'
+
+# Righe "modulo sito": moduli Apache che servono ai siti (configurazione, .htaccess, elenco richiesto)
+apache_module_sites() {
+  local m fq d h type name APACHE_LOADED
+  APACHE_LOADED="$(apache_loaded)"; export APACHE_LOADED
+  for m in "$SITES_META_DIR"/*.conf; do
+    [[ -f "$m" ]] || continue
+    fq="$(basename "$m" .conf)"; d="$(site_meta_get "$fq" DOMAIN)"; h="$(site_meta_get "$fq" HOST)"
+    while IFS=$'\t' read -r type name _; do
+      if [[ "$type" == Apache ]]; then echo "$name $fq"; fi
+    done < <(bash "$BASE/site-ctl.sh" "$d" "$h" modules-check --tsv --only-apache 2>/dev/null || true)
+  done
+}
+
+# apache_mod_change <a2enmod|a2dismod> <modulo>: applica, controlla che Apache resti
+# attivo e altrimenti torna ai moduli di prima (senza Apache non c'è nemmeno il pannello)
+apache_mod_change() {
+  local before out m
+  before="$(apache_enabled_mods)"
+  if ! out="$("$1" -q "$2" 2>&1)"; then apache_mods_restore "$before"; die "Modulo $2 non modificato: $out"; fi
+  if ! out="$(apache2ctl configtest 2>&1)"; then
+    apache_mods_restore "$before"
+    die "Con questa modifica la configurazione di Apache non è valida: modulo $2 non modificato. $(grep -v AH00558 <<<"$out" | head -n 3 | xargs -0)"
+  fi
+  # Alcuni errori compaiono solo all'avvio dei moduli, dopo il controllo della configurazione
+  systemctl reload apache2 || true
+  sleep 2
+  if ! systemctl is-active --quiet apache2 || ! timeout 5 bash -c "</dev/tcp/127.0.0.1/80" 2>/dev/null; then
+    apache_mods_restore "$before"
+    systemctl reset-failed apache2 2>/dev/null || true
+    systemctl restart apache2
+    die "Apache non riparte con questa modifica: modulo $2 riportato com'era"
+  fi
+}
+apache_enabled_mods() { local f; for f in /etc/apache2/mods-enabled/*.load; do basename "$f" .load; done | sort; }
+apache_mods_restore() {
+  local m now
+  now="$(apache_enabled_mods)"
+  for m in $(comm -13 <(echo "$1") <(echo "$now")); do a2dismod -q -f "$m" >/dev/null 2>&1 || true; done
+  for m in $(comm -23 <(echo "$1") <(echo "$now")); do a2enmod -q "$m" >/dev/null 2>&1 || true; done
+}
+
+# ---------- Parametri PHP ----------------------------------------------------
+# Valgono per tutti i siti con quella versione di PHP (il pannello ha valori propri)
+PHP_PARAMS="memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars max_file_uploads session.gc_maxlifetime display_errors date.timezone"
+PHP_CUSTOM_INI=95-server-setup-custom.ini
+
+php_params_check_version() {
+  [[ "$1" =~ ^[0-9]\.[0-9]+$ && -d "/etc/php/$1/fpm/conf.d" ]] || die "PHP $1 non installato"
+}
+php_bytes() {  # 64M -> byte
+  local n="${1%[KMG]}"
+  case "$1" in *K) echo $((n * 1024)) ;; *M) echo $((n * 1048576)) ;; *G) echo $((n * 1073741824)) ;; -1) echo 9223372036854775807 ;; *) echo "${n:-0}" ;; esac
+}
+php_params_dump() {  # php_params_dump <versione> <cartella dei .ini>: "nome<TAB>valore"
+  # -i mostra "nome => valore locale => valore generale"
+  PHP_INI_SCAN_DIR="$2" "php-fpm$1" -i 2>/dev/null | awk -F' => ' -v want=" $PHP_PARAMS " '
+    index(want, " " $1 " ") && NF>=2 && !seen[$1]++ { v=$2; if (v=="no value") v=""; if ($1=="display_errors") v=(tolower(v) ~ /^(on|1|stdout|yes|true)$/ ? "On" : "Off"); print $1 "\t" v }'
+}
+php_params_read() {  # "nome<TAB>attuale<TAB>predefinito"
+  local dir="/etc/php/$1/fpm/conf.d" tmp cur def k f
+  tmp="$(mktemp -d)"
+  for f in "$dir"/*.ini; do [[ "$(basename "$f")" == "$PHP_CUSTOM_INI" ]] || ln -s "$(readlink -f "$f")" "$tmp/$(basename "$f")"; done
+  cur="$(php_params_dump "$1" "$dir")"; def="$(php_params_dump "$1" "$tmp")"
+  rm -rf "$tmp"
+  [[ -n "$cur" && -n "$def" ]] || die "Impossibile leggere i parametri di PHP $1"
+  for k in $PHP_PARAMS; do
+    printf '%s\t%s\t%s\n' "$k" "$(awk -F'\t' -v k="$k" '$1==k{print $2}' <<<"$cur")" "$(awk -F'\t' -v k="$k" '$1==k{print $2}' <<<"$def")"
+  done
+}
+php_param_check() {  # php_param_check <nome> <valore>
+  local min max
+  case "$1" in
+    memory_limit|upload_max_filesize|post_max_size)
+      [[ "$2" =~ ^[1-9][0-9]{0,5}[MG]$ && $(php_bytes "$2") -le 8589934592 ]] || die "$1 non valido: $2 (es. 256M o 1G, al massimo 8G)"; return ;;
+    max_execution_time)     min=0;  max=86400 ;;
+    max_input_time)         min=-1; max=86400 ;;
+    max_input_vars)         min=100; max=100000 ;;
+    max_file_uploads)       min=1;  max=1000 ;;
+    session.gc_maxlifetime) min=60; max=31536000 ;;
+    display_errors) [[ "$2" =~ ^(On|Off)$ ]] || die "display_errors: On oppure Off"; return ;;
+    date.timezone)  [[ "$2" =~ ^[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}$ && -f "/usr/share/zoneinfo/$2" ]] || die "Fuso orario non valido: $2 (es. Europe/Rome)"; return ;;
+  esac
+  [[ "$2" =~ ^(-1|0|[1-9][0-9]{0,8})$ && $2 -ge $min && $2 -le $max ]] || die "$1 non valido: $2 (da $min a $max)"
+}
+php_params_apply() {  # php_params_apply <versione> <nuovo file, vuoto = elimina>
+  local dst="/etc/php/$1/fpm/conf.d/$PHP_CUSTOM_INI" old=""
+  if [[ -f "$dst" ]]; then old="$(mktemp)"; cp "$dst" "$old"; fi
+  if [[ -n "$2" ]]; then install -m 644 "$2" "$dst"; rm -f "$2"; else rm -f "$dst"; fi
+  if ! "php-fpm$1" -t &>/dev/null || ! systemctl reload "php$1-fpm"; then
+    if [[ -n "$old" ]]; then install -m 644 "$old" "$dst"; else rm -f "$dst"; fi
+    systemctl reload-or-restart "php$1-fpm" || true
+    die "PHP $1 non accetta questi valori: parametri riportati com'erano"
+  fi
+  [[ -z "$old" ]] || rm -f "$old"
 }
 
 case "$cmd" in
@@ -214,12 +325,12 @@ case "$cmd" in
     tsv=no; [[ "${1:-}" == --tsv ]] && tsv=yes
     declare -A sites=() rows=()
     keys=()
+    APACHE_LOADED="$(apache_loaded)"; export APACHE_LOADED   # letto una volta sola per tutti i siti
     for m in "$SITES_META_DIR"/*.conf; do
       [[ -f "$m" ]] || continue
       fq="$(basename "$m" .conf)"
-      [[ -n "$(site_meta_get "$fq" MODULES_PHP)$(site_meta_get "$fq" MODULES_APACHE)" ]] || continue
       d="$(site_meta_get "$fq" DOMAIN)"; h="$(site_meta_get "$fq" HOST)"
-      while IFS=$'\t' read -r type name state hint fix; do
+      while IFS=$'\t' read -r type name state hint fix _; do
         [[ -n "$type" && "$state" != ok ]] || continue
         # Stesso rimedio = stesso modulo (es. pdo_mysql e mysqli -> php8.4-mysql)
         if [[ "$fix" != - ]]; then k="$type|$fix"; else k="$type|${name,,}|$state"; fi
@@ -267,12 +378,75 @@ case "$cmd" in
       apache)
         [[ $# -eq 2 && "$2" =~ ^[a-z0-9_]{1,40}$ ]] || usage 1
         [[ -f "/etc/apache2/mods-available/$2.load" ]] || die "Modulo Apache $2 non installato"
-        a2enmod -q "$2" >/dev/null
-        apache2ctl configtest &>/dev/null || { a2dismod -q "$2" >/dev/null; die "Con il modulo $2 la configurazione di Apache non è valida: modulo non attivato"; }
-        reload_apache
+        [[ ! "$2" =~ $APACHE_INCOMPATIBLE ]] || die "Il modulo $2 non è compatibile con PHP-FPM e mpm_event, usati dal server"
+        [[ ! -e "/etc/apache2/mods-enabled/$2.load" ]] || { info "Modulo Apache $2 già attivo"; exit 0; }
+        apache_mod_change a2enmod "$2"
         ok "Modulo Apache $2 attivato" ;;
       *) usage 1 ;;
     esac ;;
+
+  mod-disable)
+    [[ $# -eq 2 && "$1" == apache && "$2" =~ ^[a-z0-9_]{1,40}$ ]] || usage 1
+    [[ -e "/etc/apache2/mods-enabled/$2.load" ]] || { info "Modulo Apache $2 già disattivato"; exit 0; }
+    [[ " $APACHE_REQUIRED " != *" $2 "* ]] || die "Il modulo $2 è necessario al server o al pannello: non si può disattivare"
+    used="$(apache_module_sites | awk -v m="$2" '$1==m{print $2}' | sort -u | xargs)"
+    [[ -z "$used" ]] || die "Il modulo $2 è necessario a: $used"
+    apache_mod_change a2dismod "$2"
+    ok "Modulo Apache $2 disattivato" ;;
+
+  apache-modules)
+    # Righe TSV: modulo, on|off, motivo del blocco (-, required, incompatible, sites), siti che lo usano
+    tsv=no; [[ "${1:-}" == --tsv ]] && tsv=yes
+    declare -A who=()
+    while read -r m fq; do [[ -z "$m" ]] || who[$m]+="${who[$m]:+ }$fq"; done < <(apache_module_sites | sort -u)
+    for f in /etc/apache2/mods-available/*.load; do
+      [[ -f "$f" ]] || continue
+      m="${f##*/}"; m="${m%.load}"; st=off; lock=-
+      [[ -e "/etc/apache2/mods-enabled/$m.load" ]] && st=on
+      if [[ "$m" =~ $APACHE_INCOMPATIBLE ]]; then lock=incompatible
+      elif [[ " $APACHE_REQUIRED " == *" $m "* ]]; then lock=required
+      elif [[ $st == on && -n "${who[$m]:-}" ]]; then lock=sites; fi
+      if [[ $tsv == yes ]]; then printf '%s\t%s\t%s\t%s\n' "$m" "$st" "$lock" "${who[$m]:--}"
+      else printf '%-22s %-4s %s\n' "$m" "$st" "$(case $lock in required) echo "necessario al server" ;; incompatible) echo "non compatibile" ;; sites) echo "usato da: ${who[$m]}" ;; esac)"; fi
+    done ;;
+
+  php-params)
+    # Righe TSV: nome, valore attuale, valore predefinito (senza le modifiche fatte qui)
+    [[ $# -ge 1 && $# -le 2 ]] || usage 1
+    php_params_check_version "$1"
+    php_params_read "$1" ;;
+
+  php-params-set)
+    [[ $# -ge 2 ]] || usage 1
+    ver="$1"; shift; php_params_check_version "$ver"
+    declare -A cur=() def=()
+    while IFS=$'\t' read -r k v d; do cur[$k]="$v"; def[$k]="$d"; done < <(php_params_read "$ver")
+    for kv in "$@"; do
+      k="${kv%%=*}"; v="${kv#*=}"
+      [[ "$kv" == *=* && " $PHP_PARAMS " == *" $k "* ]] || die "Parametro non ammesso: $k"
+      # Unità in maiuscolo solo per le dimensioni (il fuso orario distingue le maiuscole)
+      case "$k" in memory_limit|upload_max_filesize|post_max_size) v="${v^^}" ;; esac
+      # Un valore già presente resta com'è anche se fuori dai limiti del pannello
+      [[ "$v" == "${cur[$k]}" ]] || php_param_check "$k" "$v"
+      cur[$k]="$v"
+    done
+    [[ $(php_bytes "${cur[post_max_size]}") -ge $(php_bytes "${cur[upload_max_filesize]}") ]] \
+      || die "post_max_size (${cur[post_max_size]}) deve essere almeno pari a upload_max_filesize (${cur[upload_max_filesize]})"
+    [[ $(php_bytes "${cur[memory_limit]}") -ge 33554432 ]] || die "memory_limit deve essere almeno 32M"
+    new="$(mktemp)"
+    echo "; Generato da sys-admin.sh php-params-set (pannello: Sistema > Apache > Parametri PHP)" >"$new"
+    for k in $PHP_PARAMS; do
+      # Solo i valori diversi dai predefiniti, così gli altri seguono server.conf
+      [[ "${cur[$k]}" == "${def[$k]}" ]] || printf '%s = %s\n' "$k" "${cur[$k]}" >>"$new"
+    done
+    php_params_apply "$ver" "$new"
+    ok "Parametri di PHP $ver salvati" ;;
+
+  php-params-reset)
+    [[ $# -eq 1 ]] || usage 1
+    php_params_check_version "$1"
+    php_params_apply "$1" ""
+    ok "PHP $1: parametri riportati ai valori predefiniti" ;;
 
   *) usage 1 ;;
 esac

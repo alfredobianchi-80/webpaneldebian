@@ -129,6 +129,7 @@ sudo bash site-ctl.sh esempio.it www enable           # lo riattiva
 sudo bash site-ctl.sh esempio.it www delete --delete-files --drop-db
 sudo bash site-ctl.sh esempio.it www modules --php "intl gd" --apache "rewrite headers"   # moduli richiesti
 sudo bash site-ctl.sh esempio.it www modules-check    # indica i moduli mancanti e come attivarli
+sudo bash add-site.sh esempio.it www --htaccess       # legge i file .htaccess del sito (--no-htaccess: li ignora)
 sudo bash site-ctl.sh esempio.it www cert-export --key  # zip con certificato HTTPS, catena e chiave privata
 sudo bash site-ctl.sh esempio.it www db-credentials     # credenziali del database principale del sito
 ```
@@ -144,8 +145,16 @@ certificato HTTPS usato dal sito, Let's Encrypt o autofirmato: `<sito>-cert.pem`
 `<sito>-chain.pem` (solo Let's Encrypt) e `LEGGIMI.txt` con emittente, scadenza e nomi coperti. Con `--key` aggiunge
 `<sito>-privkey.pem`. Da riga di comando lo zip viene salvato nella cartella corrente (permessi 600).
 
-**Moduli richiesti dal sito.** Con `site-ctl.sh modules` (o dalla scheda del sito nel pannello) si salva l'elenco
-dei moduli PHP e Apache di cui il sito ha bisogno. `modules-check` li verifica: i moduli PHP sulla versione PHP del
+**File .htaccess.** Sono ignorati finché non si attivano per il singolo sito (`--htaccess`, o «Attiva .htaccess» nella
+scheda del sito). `WEB_ALLOWOVERRIDE="All"` in `server.conf` li attiva per tutti i siti senza una scelta propria. Valgono solo
+le direttive ammesse (riscritture, reindirizzamenti, intestazioni, pagine di errore, cache, tipi di file, password: elenco in
+`lib/web.sh`); le altre, come `SetHandler` o `php_value`, vengono ignorate senza errori. Con `AllowOverride All` senza
+limiti un sito poteva eseguire il proprio codice nel processo del pannello: il file
+`/etc/apache2/conf-available/server-setup-fcgi.conf` chiude questa strada e non va tolto.
+
+**Moduli necessari al sito.** I moduli Apache che servono alla configurazione (PHP, HTTPS, inoltro) e ai `.htaccess` attivi
+sono rilevati da soli. Per gli altri, con `site-ctl.sh modules` (o dalla scheda del sito nel pannello) si salva l'elenco
+dei moduli PHP e Apache di cui il sito ha bisogno, anche con il nome del pacchetto (`php-mysql`). `modules-check` li verifica: i moduli PHP sulla versione PHP del
 sito (`php-fpmX.Y -m`), quelli Apache con `apache2ctl -M`. Per ogni modulo mancante indica se è presente ma non
 attivo (con il comando `phpenmod` o `a2enmod` da lanciare) o se va installato (con il pacchetto `phpX.Y-...`).
 Lo script non installa né attiva nulla da solo.
@@ -157,6 +166,11 @@ sudo bash sys-admin.sh modules-missing                 # moduli mancanti di tutt
 sudo bash sys-admin.sh pkg-install php8.4-intl php8.4-redis   # solo pacchetti phpX.Y-... e libapache2-mod-...
 sudo bash sys-admin.sh mod-enable php 8.4 calendar     # attiva un modulo già installato
 sudo bash sys-admin.sh mod-enable apache headers
+sudo bash sys-admin.sh mod-disable apache status       # non quelli necessari al server o ai siti
+sudo bash sys-admin.sh apache-modules                  # moduli Apache installati, attivi o no
+sudo bash sys-admin.sh php-params 8.4                  # parametri PHP dei siti: attuale e predefinito
+sudo bash sys-admin.sh php-params-set 8.4 memory_limit=512M upload_max_filesize=100M post_max_size=120M
+sudo bash sys-admin.sh php-params-reset 8.4            # torna ai valori predefiniti
 sudo bash sys-admin.sh panel-update                    # rilancia install-panel.sh dalla cartella di origine
 sudo bash sys-admin.sh upload-check /root/source.zip   # controlla uno zip di aggiornamento (area di prova)
 sudo bash sys-admin.sh upload-summary                  # versione, file cambiati, script proposti
@@ -531,14 +545,14 @@ Funzioni:
 | Sezione | Cosa si può fare |
 |---------|------------------|
 | Stato | carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
-| Siti web | elenco con filtri (dominio, sito, PHP, protocollo, stato, dimensione) e spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache richiesti con verifica dei mancanti, sospendi/riattiva, elimina, log |
+| Siti web | elenco con filtri (dominio, sito, PHP, protocollo, stato, dimensione) e spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
 | Database | database con dimensione e sito collegato, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
 | Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | elenco con filtri (utente, tipo, sito, accesso, scadenza, SFTP, stato); account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, download (più elementi o cartelle in zip), caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
-| Sistema | aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo); database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`) |
+| Sistema | tre schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, parametri PHP per versione |
 | Utenti pannello | utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:

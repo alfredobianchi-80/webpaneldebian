@@ -13,9 +13,12 @@
 #                      --php "intl gd mysqli"   (vuoto = nessuno)
 #                      --apache "rewrite headers"
 #                    senza opzioni mostra l'elenco salvato
-#   modules-check    verifica i moduli richiesti e indica quelli mancanti
+#   modules-check    verifica i moduli e indica quelli mancanti: quelli richiesti con
+#                    "modules" (anche come nome di pacchetto, es. php-mysql) e i moduli
+#                    Apache necessari alla configurazione del sito e ai suoi .htaccess
 #                    (con --tsv: tipo, modulo, stato, suggerimento, rimedio:
-#                    pkg:<pacchetto>, phpenmod:<versione>:<modulo>, a2enmod:<modulo> o -)
+#                    pkg:<pacchetto>, phpenmod:<versione>:<modulo>, a2enmod:<modulo> o -,
+#                    motivi: richiesto, php, https, inoltro, htaccess)
 #   db-credentials   mostra il file con le credenziali del database principale del sito
 #                    (<cartella del sito>/db-credentials.txt, scritto da add-site.sh --db)
 #   cert-export      copia in uno zip il certificato HTTPS usato dal sito (Let's Encrypt
@@ -41,7 +44,7 @@ require_root
 load_config
 [[ $# -ge 3 ]] || usage 1
 DOMAIN="${1,,}"; HOST="${2,,}"; ACTION="$3"; shift 3
-DELETE_FILES=no; DROP_DB=no; TSV=no; WITH_KEY=no; B64=no
+DELETE_FILES=no; DROP_DB=no; TSV=no; WITH_KEY=no; B64=no; ONLY_APACHE=no
 MOD_PHP=""; MOD_PHP_SET=no; MOD_APACHE=""; MOD_APACHE_SET=no
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -50,6 +53,7 @@ while [[ $# -gt 0 ]]; do
     --php)          MOD_PHP="${2-}"; MOD_PHP_SET=yes; shift ;;
     --apache)       MOD_APACHE="${2-}"; MOD_APACHE_SET=yes; shift ;;
     --tsv)          TSV=yes ;;
+    --only-apache)  ONLY_APACHE=yes ;;
     --key)          WITH_KEY=yes ;;
     --base64)       B64=yes ;;
     *) die "Opzione sconosciuta: $1" ;;
@@ -76,7 +80,8 @@ mod_list() {
   printf '%s\n' "${l[@]}" | awk '!seen[tolower($0)]++' | xargs
 }
 # Nome PHP normalizzato: minuscolo, "-" -> "_", senza prefisso php-
-mod_php_name() { local n="${1,,}"; n="${n#php-}"; echo "${n//-/_}"; }
+# (tolto anche il prefisso con la versione: php8.4-mysql -> mysql)
+mod_php_name() { local n="${1,,}"; [[ "$n" =~ ^php([0-9]\.[0-9]+)?-(.+)$ ]] && n="${BASH_REMATCH[2]}"; echo "${n//-/_}"; }
 # Pacchetto Debian che contiene l'estensione (phpX.Y-<nome>)
 mod_php_pkg() {
   case "$1" in
@@ -87,8 +92,30 @@ mod_php_pkg() {
     *) echo "${1//_/-}" ;;
   esac
 }
+# Estensioni attivate da un pacchetto phpX.Y-<nome> installato, dai suoi file .ini:
+# il pacchetto "mysql" contiene mysqli, mysqlnd e pdo_mysql, nessuna si chiama "mysql".
+# Ritorna 1 se il pacchetto non è installato.
+mod_php_pkg_exts() {
+  local f
+  [[ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" == installed ]] || return 1
+  while IFS= read -r f; do
+    if [[ "$f" =~ (/mods-available/|^/usr/share/php[^/]*/[^/]+/)([a-z0-9_]+)\.ini$ ]]; then echo "${BASH_REMATCH[2]}"; fi
+  done < <(dpkg -L "$1")
+}
 # Nome Apache normalizzato: senza mod_ e _module
 mod_apache_name() { local n="${1,,}"; n="${n#mod_}"; echo "${n%_module}"; }
+# Moduli Apache usati dalle direttive del .htaccess nella radice del sito.
+# Il file è del sito: niente collegamenti simbolici, solo i primi 256 KB.
+htaccess_modules() {
+  local f="$1/.htaccess"
+  [[ -f "$f" && ! -L "$f" ]] || return 0
+  timeout 5 head -c 262144 -- "$f" | awk '
+    BEGIN { split("rewriteengine rewrite rewriterule rewrite header headers requestheader headers expiresactive expires expiresbytype expires expiresdefault expires setenvif setenvif setenvifnocase setenvif browsermatch setenvif browsermatchnocase setenvif setenv env addoutputfilterbytype filter authuserfile authn_file authgroupfile authz_groupfile redirect alias redirectmatch alias", a, " ")
+            for (i = 1; i in a; i += 2) m[a[i]] = a[i+1] }
+    { d = tolower($1); if (d in m) print m[d]
+      if (d == "addoutputfilterbytype" && toupper($2) ~ /DEFLATE/) print "deflate"
+      if (d == "authtype" && tolower($2) ~ /^"?basic/) print "auth_basic" }' | sort -u
+}
 
 case "$ACTION" in
   enable)
@@ -128,10 +155,11 @@ case "$ACTION" in
     [[ -f "$META" ]] || die "Dati del sito $FQDN mancanti: rilancia add-site.sh"
     want_php="$(site_meta_get "$FQDN" MODULES_PHP)"; want_apache="$(site_meta_get "$FQDN" MODULES_APACHE)"
     php_ver="$(site_meta_get "$FQDN" PHP)"
-    missing=0
-    out() {  # out <tipo> <modulo> <ok|missing|disabled|nophp> <suggerimento> [rimedio]
+    missing=0; total=0
+    out() {  # out <tipo> <modulo> <ok|missing|disabled|nophp> <suggerimento> [rimedio] [motivi]
+      total=$((total + 1))
       [[ $3 == ok ]] || missing=$((missing + 1))
-      if [[ $TSV == yes ]]; then printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:--}" "${5:--}"
+      if [[ $TSV == yes ]]; then printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:--}" "${5:--}" "${6:-richiesto}"
       else
         case "$3" in
           ok)       ok "$1 $2" ;;
@@ -141,7 +169,7 @@ case "$ACTION" in
         esac
       fi
     }
-    if [[ -n "$want_php" ]]; then
+    if [[ -n "$want_php" && $ONLY_APACHE == no ]]; then
       loaded=""
       if [[ -n "$php_ver" && "$php_ver" != no ]]; then
         bin="$(command -v "php-fpm$php_ver" || command -v "php$php_ver" || true)"
@@ -154,32 +182,62 @@ case "$ACTION" in
       fi
       for m in $want_php; do
         n="$(mod_php_name "$m")"
-        if [[ -z "$php_ver" || "$php_ver" == no ]]; then out PHP "$m" nophp ""
-        elif [[ "$loaded" == *" $n "* ]]; then out PHP "$m" ok ""
-        elif [[ -f "/etc/php/$php_ver/mods-available/$n.ini" && ( -z "$extdir" || -f "$extdir/$n.so" ) ]]; then
-          out PHP "$m" disabled "attivalo con: phpenmod -v $php_ver $n && systemctl reload php$php_ver-fpm" "phpenmod:$php_ver:$n"
-        else
-          pkg="php$php_ver-$(mod_php_pkg "$n")"
-          if apt-cache show "$pkg" &>/dev/null; then out PHP "$m" missing "installalo con: apt install $pkg" "pkg:$pkg"
-          else out PHP "$m" missing "nessun pacchetto $pkg: verifica il nome"; fi
+        if [[ -z "$php_ver" || "$php_ver" == no ]]; then out PHP "$m" nophp ""; continue; fi
+        if [[ "$loaded" == *" $n "* ]]; then out PHP "$m" ok ""; continue; fi
+        if [[ -f "/etc/php/$php_ver/mods-available/$n.ini" && ( -z "$extdir" || -f "$extdir/$n.so" ) ]]; then
+          out PHP "$m" disabled "attivalo con: phpenmod -v $php_ver $n && systemctl reload php$php_ver-fpm" "phpenmod:$php_ver:$n"; continue
         fi
+        # Nome di un pacchetto (php-mysql, php8.4-xml...): valgono le estensioni che contiene
+        pkg="php$php_ver-${n//_/-}"
+        if exts="$(mod_php_pkg_exts "$pkg")"; then
+          off=""
+          for e in $exts; do [[ "$loaded" == *" $e "* ]] || { off="$e"; break; }; done
+          if [[ -z "$off" ]]; then out PHP "$m" ok ""
+          else out PHP "$m" disabled "attivalo con: phpenmod -v $php_ver $off && systemctl reload php$php_ver-fpm" "phpenmod:$php_ver:$off"; fi
+          continue
+        fi
+        pkg="php$php_ver-$(mod_php_pkg "$n")"
+        if apt-cache show "$pkg" &>/dev/null; then out PHP "$m" missing "installalo con: apt install $pkg" "pkg:$pkg"
+        else out PHP "$m" missing "nessun pacchetto $pkg: verifica il nome"; fi
       done
     fi
-    if [[ -n "$want_apache" ]]; then
-      loaded=" $({ apache2ctl -M 2>/dev/null || true; } | sed -n 's/^ *\([a-z0-9_]*\)_module .*/\1/p' | xargs) "
-      for m in $want_apache; do
-        n="$(mod_apache_name "$m")"
-        if [[ "$loaded" == *" $n "* ]]; then out Apache "$m" ok ""
+    # Moduli Apache: richiesti dall'utente, dalla configurazione del sito e dal .htaccess
+    declare -A why=(); order=()
+    need() {  # need <motivo> <modulo>...
+      local r="$1" x k; shift
+      for x in "$@"; do
+        k="$(mod_apache_name "$x")"
+        if [[ -z "${why[$k]:-}" ]]; then order+=("$k"); why[$k]="$r"
+        elif [[ ",${why[$k]}," != *",$r,"* ]]; then why[$k]+=",$r"; fi
+      done
+    }
+    # shellcheck disable=SC2086
+    [[ -z "$want_apache" ]] || need richiesto $want_apache
+    proxy="$(site_meta_get "$FQDN" PROXY)"
+    [[ -z "$php_ver" || "$php_ver" == no ]] || need php proxy proxy_fcgi dir
+    case "$(site_meta_get "$FQDN" SSL)" in yes) need https ssl rewrite http2 headers ;; self) need https ssl rewrite http2 ;; esac
+    [[ -z "$proxy" ]] || need inoltro proxy proxy_http headers
+    hta="$(site_meta_get "$FQDN" HTACCESS)"
+    if [[ -z "$proxy" && "${hta:-$(htaccess_default)}" == yes ]]; then
+      sub="$(site_meta_get "$FQDN" DOCROOT)"
+      while IFS= read -r x; do [[ -z "$x" ]] || need htaccess "$x"; done < <(
+        { htaccess_modules "$SITE_DIR/httpdocs"; [[ -z "$sub" ]] || htaccess_modules "$SITE_DIR/httpdocs/$sub"; } | sort -u)
+    fi
+    if [[ ${#order[@]} -gt 0 ]]; then
+      # APACHE_LOADED: elenco già letto da chi verifica molti siti (sys-admin.sh)
+      loaded=" ${APACHE_LOADED:-$(apache_loaded)} "
+      for n in "${order[@]}"; do
+        if [[ "$loaded" == *" $n "* ]]; then out Apache "$n" ok "" - "${why[$n]}"
         elif [[ -f "/etc/apache2/mods-available/$n.load" ]]; then
-          out Apache "$m" disabled "attivalo con: a2enmod $n && systemctl reload apache2" "a2enmod:$n"
+          out Apache "$n" disabled "attivalo con: a2enmod $n && systemctl reload apache2" "a2enmod:$n" "${why[$n]}"
         elif apt-cache show "libapache2-mod-${n//_/-}" &>/dev/null; then
-          out Apache "$m" missing "installalo con: apt install libapache2-mod-${n//_/-}" "pkg:libapache2-mod-${n//_/-}"
-        else out Apache "$m" missing "modulo non installato"; fi
+          out Apache "$n" missing "installalo con: apt install libapache2-mod-${n//_/-}" "pkg:libapache2-mod-${n//_/-}" "${why[$n]}"
+        else out Apache "$n" missing "modulo non installato" - "${why[$n]}"; fi
       done
     fi
     if [[ $TSV == no ]]; then
-      if [[ -z "$want_php$want_apache" ]]; then info "Nessun modulo richiesto: impostali con l'azione modules"
-      elif [[ $missing -eq 0 ]]; then ok "Tutti i moduli richiesti sono presenti"
+      if [[ $total -eq 0 ]]; then info "Nessun modulo necessario: aggiungine con l'azione modules"
+      elif [[ $missing -eq 0 ]]; then ok "Tutti i moduli necessari sono presenti"
       else warn "Moduli mancanti: $missing"; fi
     fi ;;
 

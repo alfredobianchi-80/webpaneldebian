@@ -25,6 +25,10 @@
 #   --docroot PERCORSO  radice del sito dentro httpdocs (es. public, web/app):
 #                    Apache serve httpdocs/PERCORSO, PHP può comunque leggere
 #                    tutto httpdocs. "--docroot /" torna a httpdocs.
+#   --htaccess       Apache legge i file .htaccess del sito (solo le direttive
+#                    ammesse, vedi HTACCESS_DIRECTIVES in lib/web.sh)
+#   --no-htaccess    i file .htaccess vengono ignorati (predefinito, salvo
+#                    WEB_ALLOWOVERRIDE in server.conf)
 #
 # Struttura creata:
 #   $WEB_ROOT/<dominio>/<host>/httpdocs   file del sito (radice, se non c'è --docroot)
@@ -53,7 +57,7 @@ DOMAIN="${1,,}"; HOST="${2,,}"; shift 2
 PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
 USE_PHP=yes; WANT_DB=no; ALIASES=()
 PHP_SET=no; ALIAS_SET=no; PROXY_PORT=""; PROXY_SET=no; SSL_MODE=""; RENEW_SELF=no
-ROOT_SUB=""; ROOT_SET=no
+ROOT_SUB=""; ROOT_SET=no; HTACCESS=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -69,6 +73,8 @@ while [[ $# -gt 0 ]]; do
     --proxy)  PROXY_PORT="${2:?manca la porta}"; PROXY_SET=yes; shift ;;
     --no-proxy) PROXY_PORT=""; PROXY_SET=yes ;;
     --docroot) ROOT_SUB="${2?manca il percorso}"; ROOT_SET=yes; shift ;;
+    --htaccess)    HTACCESS=yes ;;
+    --no-htaccess) HTACCESS=no ;;
     -h|--help) usage 0 ;;
     *) die "Opzione sconosciuta: $1" ;;
   esac
@@ -108,6 +114,7 @@ if [[ -f "$META" ]]; then
   # --php su un sito con inoltro toglie l'inoltro
   [[ $PROXY_SET == no && $PHP_SET == no ]] && PROXY_PORT="$(site_meta_get "$FQDN" PROXY)"
   [[ $ROOT_SET == yes ]] || ROOT_SUB="$(site_meta_get "$FQDN" DOCROOT)"
+  [[ -n "$HTACCESS" ]] || HTACCESS="$(site_meta_get "$FQDN" HTACCESS)"
   old_alias="$(site_meta_get "$FQDN" ALIASES_EXTRA)"
   if [[ $ALIAS_SET == no && -n "$old_alias" ]]; then read -r -a ALIASES <<<"$old_alias"; fi
 fi
@@ -274,6 +281,19 @@ if [[ -n "$PROXY_PORT" ]]; then
     ProxyPassReverse / http://127.0.0.1:$PROXY_PORT/"
 fi
 
+# .htaccess: vuoto = come impostato per tutto il server (WEB_ALLOWOVERRIDE)
+htaccess_block=""
+case "$HTACCESS" in
+  yes) fcgi_guard
+       htaccess_block="    <Directory \"$HTTPDOCS\">
+$(htaccess_rules "        ")
+    </Directory>" ;;
+  no)  htaccess_block="    <Directory \"$HTTPDOCS\">
+        AllowOverride None
+        AllowOverrideList None
+    </Directory>" ;;
+esac
+
 write_vhost() {
   {
     echo "# Generato da add-site.sh - $(date '+%F %T')"
@@ -289,6 +309,7 @@ write_vhost() {
       echo "    RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/"
       echo "    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]"
     else
+      [[ -n "$htaccess_block" ]] && echo "$htaccess_block"
       [[ -n "$php_block" ]] && echo "$php_block"
       [[ -n "$proxy_block" ]] && echo "$proxy_block"
     fi
@@ -312,6 +333,7 @@ write_vhost() {
         echo "    SSLCertificateFile    $SELF_DIR/cert.pem"
         echo "    SSLCertificateKeyFile $SELF_DIR/key.pem"
       fi
+      [[ -n "$htaccess_block" ]] && echo "$htaccess_block"
       [[ -n "$php_block" ]] && echo "$php_block"
       if [[ -n "$proxy_block" ]]; then
         echo "$proxy_block"
@@ -382,7 +404,7 @@ site_meta_write "$FQDN" \
   SSL "$(case $CUR_MODE in le) echo yes ;; self) echo self ;; *) echo no ;; esac)" \
   SSL_EXPIRES "$([[ $CUR_MODE == self ]] && date -d "$(self_cert_expiry "$FQDN")" +%F || true)" ALIASES_EXTRA "$ALIASES_EXTRA" ALIASES "${ALIASES[*]}" \
   DB "$META_DB" DOCROOT "$ROOT_SUB" PROXY "$PROXY_PORT" ENABLED "$META_ENABLED" USER "$SUSER" SITE_DIR "$SITE_DIR" \
-  MODULES_PHP "$META_MOD_PHP" MODULES_APACHE "$META_MOD_APACHE" \
+  MODULES_PHP "$META_MOD_PHP" MODULES_APACHE "$META_MOD_APACHE" HTACCESS "$HTACCESS" \
   CREATED "$META_CREATED" UPDATED "$(date '+%F %T')"
 
 # ---------- Record DNS (se le zone sono gestite dal server DNS di questo server)
@@ -398,6 +420,7 @@ cat <<SUM
   Radice:     $DOCROOT
   Log:        $LOGDIR
   Utente:     $SUSER
+  .htaccess:  $([[ "${HTACCESS:-$(htaccess_default)}" == yes ]] && echo "letti" || echo "ignorati")
   PHP:        $([[ $USE_PHP == yes ]] && echo "$PHP_VER" || echo "disattivato")
   HTTPS:      $(case $CUR_MODE in le) echo "Let's Encrypt" ;; self) echo "autofirmato ($SELF_DIR)" ;; *) echo "no" ;; esac)
 $([[ -n "$PROXY_PORT" ]] && echo "  Inoltro:    http://127.0.0.1:$PROXY_PORT/")
