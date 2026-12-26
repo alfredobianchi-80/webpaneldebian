@@ -239,7 +239,13 @@
     window.addEventListener('beforeunload', function (e) { if (busy) e.preventDefault(); });
   }
 
-  // Editor (editor.js)
+  // Editor (editor.js). Clic sul nome = Apri; con Ctrl, Maiusc o il tasto centrale il collegamento apre una nuova scheda
+  table.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-open]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    window.fmEditor.open(a.getAttribute('data-open'));
+  });
   var openBtn = document.getElementById('fm-open');
   if (openBtn) openBtn.addEventListener('click', function () { window.fmEditor.open(selected()[0].value); });
 

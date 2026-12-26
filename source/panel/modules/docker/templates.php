@@ -16,6 +16,13 @@ const TPL_ACCESS = [
     'POST /docker/templates/save' => 'docker.manage', 'POST /docker/templates/delete' => 'docker.manage',
 ];
 
+/** Schede della pagina Docker: solo quelle permesse, nessuna barra se ne resta una */
+function dk_tabs(string $cur): string {
+    $h = []; foreach (['/docker' => 'Docker', '/docker/templates' => 'Template'] as $u => $l) {
+        if (can_route('GET ' . $u)) $h[] = '<a href="' . $u . '"' . ($u === $cur ? ' class="active" aria-current="page"' : '') . '>' . $l . '</a>';
+    }
+    return count($h) > 1 ? '<nav class="tabs page-tabs">' . implode('', $h) . '</nav>' : '';
+}
 function tpl_get(int $id): ?array { return db_row('SELECT * FROM docker_templates WHERE id=?', [$id]); }
 function tpl_name(array $t): string { return $t['code'] . ' versione ' . $t['version']; }
 /** Template dalla richiesta; se non esiste torna all'elenco */
@@ -62,7 +69,7 @@ function tpl_routes(): array { return [
                 . '<td class="nowrap"><small>' . h($t['updated']) . ' UTC' . ($t['updated_by'] !== '' ? '<br>' . h($t['updated_by']) : '') . '</small></td></tr>';
         }
         $go = fn(string $do, string $label) => '<form method="get" action="/docker/templates/edit"><input type="hidden" name="do" value="' . $do . '"><input type="hidden" name="id"><button class="btn" data-tpl disabled>' . $label . '</button></form>';
-        page('Template delle app', '<section class="card" id="tp"><div class="fm-bar"><span class="fm-count muted">Nessun template selezionato</span>'
+        page('Docker', dk_tabs('/docker/templates') . '<section class="card" id="tp"><div class="fm-bar"><span class="fm-count muted">Nessun template selezionato</span>'
             . $go('edit', 'Modifica') . $go('version', 'Nuova versione') . $go('clone', 'Clona')
             . '<form method="post" action="/docker/templates/delete" id="tp-del" data-confirm="Eliminare il template?">' . csrf_field() . '<input type="hidden" name="id"><button class="btn warn" data-tpl disabled>Elimina</button></form>'
             . '<span class="fm-sep"></span><a class="btn primary" href="/docker/templates/edit?do=new">Nuovo</a></div>'
@@ -73,7 +80,7 @@ function tpl_routes(): array { return [
                 ['key' => 'superato', 'label' => 'Superato', 'type' => 'multi', 'options' => ['no' => 'no', 'si' => 'sì']],
             ]) . '<table id="tp-table"><tr><th class="fm-check"></th><th>Identificativo</th><th class="num">Versione</th><th>Descrizione</th><th>Categoria</th><th>Superato</th><th>Ultima modifica</th></tr>' . $rows . '</table>
 <p class="muted">Per una nuova app si possono scegliere solo le versioni non superate. Modificare o eliminare un template non cambia le app già create.</p>')
-            . '</section>' . asset_script('templates.js'), ['Docker' => '/docker', 'Template' => '']);
+            . '</section>' . asset_script('templates.js'));
     },
 
     'GET /docker/templates/edit' => function () {

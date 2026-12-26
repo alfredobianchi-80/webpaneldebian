@@ -87,7 +87,13 @@
       .then(function (r) { return r.json(); }, function () { throw new Error('rete'); })
       .then(function (d) {
         if (my !== seq) return;
-        if (!d.ok) { say(d.msg, true); return; }
+        if (!d.ok) {   // per esempio un'immagine: si può comunque scaricare
+          say(d.msg + '. ', true);
+          var a = document.createElement('a');
+          a.href = '/files/get?e=' + encodeURIComponent(E) + '&p=' + P + '&n=' + n; a.textContent = 'Scarica il file';
+          msg.appendChild(a);
+          return;
+        }
         var text = d.text; delete d.text; d.n = n;
         show(d, text);
         if (btn('detach')) btn('detach').disabled = false;

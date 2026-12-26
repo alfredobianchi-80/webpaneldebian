@@ -167,7 +167,7 @@ return [
             // Valori della creazione non riuscita, da correggere e rinviare
             $draft = ($_SESSION['docker_draft'] ?? []) + ['name' => '', 'compose' => '', 'up' => true];
             unset($_SESSION['docker_draft']);
-            page('Docker', '
+            page('Docker', dk_tabs('/docker') . '
 <div class="grid2 wide-left">
 <section class="card"><h2>App</h2>
 <table><tr><th>App</th><th>Stato</th><th>Porte</th><th></th></tr>' . $arows . '</table>'

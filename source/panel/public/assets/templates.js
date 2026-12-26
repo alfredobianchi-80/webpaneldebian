@@ -6,8 +6,9 @@
     var last = '', prev = '';   // ultimo testo inserito da un template, scelta precedente
     sel.addEventListener('change', function () {
       var id = sel.value;
-      if (!id) { prev = ''; return; }
-      if (area.value.trim() !== '' && area.value !== last && !confirm('Sostituire il file compose già scritto con quello del template?')) { sel.value = prev; return; }
+      if (area.value.trim() !== '' && area.value !== last
+        && !confirm(id ? 'Sostituire il file compose già scritto con quello del template?' : 'Svuotare il file compose? Il testo che hai scritto o modificato andrà perso.')) { sel.value = prev; return; }
+      if (!id) { area.value = last = prev = ''; area.classList.remove('invalid'); return; }   // campo come all'inizio: vuoto, con l'esempio
       fetch('/docker/templates/compose?id=' + encodeURIComponent(id), {credentials: 'same-origin'})
         .then(function (r) { return r.json(); })
         .then(function (d) {

@@ -278,7 +278,7 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                 $prot = $e['kind'] === 'docker' && $dir === '' && $f['name'] === 'compose.yaml';
                 $label = h(str_replace(["\n", "\r", "\t"], ['␊', '␍', '␉'], $f['name']));
                 if ($f['dir']) $a = '<a class="fm-name fm-dir" href="' . h(fm_url($e['id'], fm_join($dir, $f['name']))) . '">' . $label . '</a>';
-                elseif ($f['file'] && $canGet) $a = '<a class="fm-name fm-file" title="Scarica" href="/files/get?e=' . h(rawurlencode($e['id']) . '&p=' . rawurlencode($dir) . '&n=' . $enc) . '">' . $label . '</a>';
+                elseif ($f['file'] && $canGet) $a = '<a class="fm-name fm-file" title="Apri" data-open="' . h($enc) . '" href="/files/edit?e=' . h(rawurlencode($e['id']) . '&p=' . rawurlencode($dir) . '&n=' . $enc) . '">' . $label . '</a>';
                 else $a = '<span class="fm-name fm-file">' . $label . '</span>';
                 $rows .= '<tr' . filter_row(['nome' => $f['name'], 'tipo' => $f['type'], 'dim' => $f['dir'] ? '' : (string)$f['size'],
                         'vis' => str_starts_with($f['name'], '.') ? 'nascosti' : 'visibili'])

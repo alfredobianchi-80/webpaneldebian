@@ -476,7 +476,7 @@ sudo bash docker-admin.sh cmd ps -a
 sudo bash docker-admin.sh cmd exec gitea-server-1 sh -c "ls -la /data"
 ```
 
-**Template.** Dal pannello, *Docker > Gestisci i template*: file compose già pronti, da scegliere in «Nuova app» per riempire il
+**Template.** Dal pannello, *Docker*, scheda *Template*: file compose già pronti, da scegliere in «Nuova app» per riempire il
 campo, che resta modificabile (si può sempre scrivere tutto a mano). Ogni template ha identificativo, versione, descrizione,
 categoria e stato «superato». Una nuova versione rende superate le precedenti; eliminandone una, l'ultima rimasta torna in uso.
 «Clona» crea un template con un altro identificativo, dalla versione 0. In «Nuova app» si vedono solo le versioni non superate.
@@ -598,7 +598,7 @@ account FTP legati a un sito usano le cartelle del sito, già in elenco.
 - **Isolamento.** Ogni operazione gira con `bubblewrap` in un ambiente in cui, oltre ai programmi di sistema in sola
   lettura, esiste solo quella cartella. Un collegamento simbolico verso il resto del server non porta da nessuna parte.
   Nei siti si lavora come utente del sito, nei log in sola lettura.
-- **Download.** Un file singolo arriva così com'è; più elementi o una cartella in uno zip creato al momento.
+- **Download.** Con «Scarica», dopo aver selezionato gli elementi. Un file singolo arriva così com'è; più elementi o una cartella in uno zip creato al momento.
 - **Caricamento.** A blocchi da 16 MB, con avanzamento. Se un file esiste già si sceglie tra saltarlo e sovrascriverlo.
   Con «Estrai gli zip» il contenuto finisce nella cartella aperta. Sono rifiutati gli zip con percorsi che escono dalla
   cartella, collegamenti, password o dimensioni oltre i limiti; se lo zip è danneggiato non viene estratto nulla.
@@ -608,11 +608,12 @@ account FTP legati a un sito usano le cartelle del sito, già in elenco.
 - **Decompressione.** Con un archivio selezionato, «Decomprimi» lo estrae nella directory corrente o in una sua sottodirectory,
   creata se non esiste. Tipi gestiti: zip, tar, tar.gz/tgz, tar.bz2/tbz2, tar.xz/txz, tar.zst/tzst e i singoli file gz, bz2, xz, zst.
   Valgono i controlli e i limiti degli zip caricati; l'archivio resta dov'è.
-- **File di testo.** «Apri» mostra il file selezionato in un riquadro della pagina, con la sintassi colorata in base al nome (PHP,
+- **File di testo.** Un clic sul nome, o «Apri» con il file selezionato, lo mostra in un riquadro della pagina, con la sintassi colorata in base al nome (PHP,
   HTML, CSS, JavaScript, JSON, YAML, SQL, shell, Python, Apache, Nginx, ini e altri). «Salva» salva e chiude, Ctrl+S salva
   senza chiudere, «Disancora» sposta il riquadro in una nuova scheda del browser con le modifiche non ancora salvate. Restano
   uguali permessi, proprietario, codifica (UTF-8 o ISO-8859-1) e fine riga. Se nel frattempo il file è cambiato sul server,
-  il pannello chiede prima di sovrascriverlo. Log e `compose.yaml` si aprono in sola lettura; i file binari non si aprono.
+  il pannello chiede prima di sovrascriverlo. Log e `compose.yaml` si aprono in sola lettura; i file binari non si aprono, ma il messaggio
+  contiene il collegamento per scaricarli.
 - **Eliminazione** definitiva, dopo un riepilogo con numero di file e dimensione: non c'è un cestino.
 - Limiti in `config/server.conf` (`FILES_MAX_UPLOAD_MB`, `FILES_MAX_ZIP_MB`, `FILES_MAX_EXTRACT_MB`,
   `FILES_MAX_EXTRACT_FILES`, `FILES_MAX_EDIT_MB`); se mancano valgono 1024, 2048, 2048, 50000 e 2. Dopo una modifica rilancia `panel/install-panel.sh`.
