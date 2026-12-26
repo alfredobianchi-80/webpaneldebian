@@ -476,6 +476,12 @@ sudo bash docker-admin.sh cmd ps -a
 sudo bash docker-admin.sh cmd exec gitea-server-1 sh -c "ls -la /data"
 ```
 
+**Template.** Dal pannello, *Docker > Gestisci i template*: file compose già pronti, da scegliere in «Nuova app» per riempire il
+campo, che resta modificabile (si può sempre scrivere tutto a mano). Ogni template ha identificativo, versione, descrizione,
+categoria e stato «superato». Una nuova versione rende superate le precedenti; eliminandone una, l'ultima rimasta torna in uso.
+«Clona» crea un template con un altro identificativo, dalla versione 0. In «Nuova app» si vedono solo le versioni non superate.
+I template stanno nel database del pannello, li gestiscono solo gli amministratori e modificarli non cambia le app già create.
+
 Prima di salvare un file compose, `docker-admin.sh` lo controlla e rifiuta ciò che darebbe ai container
 accesso al server: `privileged`, `cap_add`, `devices`, `security_opt` con `unconfined`, rete/pid/ipc `host`,
 cartelle montate fuori dalla cartella dell'app (compreso `/var/run/docker.sock`), `env_file`/`extends`/`include`
@@ -535,7 +541,7 @@ Installato da `02-web-stack.sh` (con `INSTALL_PANEL="yes"`), oppure da solo con 
   `ssh -L 8085:PANEL_IP:8085 utente@server`, poi `https://localhost:8085`.
 - Certificato autofirmato valido 10 anni: al primo accesso il browser chiede di accettarlo.
 - Primo utente `PANEL_ADMIN_USER` con password in `/root/.server-setup-secrets`.
-  Altri utenti si creano dalla pagina *Utenti pannello* o da riga di comando:
+  Altri utenti si creano da *Sistema*, scheda *Utenti pannello*, o da riga di comando:
   `sudo -u panel php /opt/server-panel/bin/panel-user.php add|passwd|del|list <utente>`
   (`add <utente> --admin` crea un amministratore, `--group=NOME` lo mette in un gruppo; senza opzioni l'utente non ha diritti;
   con `--must-change`, anche in `passwd`, l'utente dovrà cambiare la password al prossimo accesso).
@@ -547,17 +553,17 @@ Funzioni:
 | Stato | carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
 | Siti web | elenco con filtri (dominio, sito, PHP, protocollo, stato, dimensione) e spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
 | Database | database con dimensione e sito collegato, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
-| Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
+| Docker | app Compose (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), template da cui partire per una nuova app, container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC e seriale; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
 | FTP | elenco con filtri (utente, tipo, sito, accesso, scadenza, SFTP, stato); account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
-| File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, download (più elementi o cartelle in zip), caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
-| Sistema | tre schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, parametri PHP per versione |
-| Utenti pannello | utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
+| File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, apertura e modifica dei file di testo, download (più elementi o cartelle in zip), decompressione degli archivi, caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
+| Backups, Schedulazione | non ancora disponibili: le pagine sono solo un segnaposto |
+| Sistema | quattro schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, parametri PHP per versione. **Utenti pannello**: utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
 
-- PHP semplice senza framework né librerie esterne, in `/opt/server-panel`; utenti e registro in SQLite (`/var/lib/server-panel`).
+- PHP semplice senza framework; unica libreria esterna CodeMirror 5 (licenza MIT) per l'editor dei file, inclusa nel pannello, in `/opt/server-panel`; utenti e registro in SQLite (`/var/lib/server-panel`).
 - Gira con l'utente `panel` in un proprio servizio PHP-FPM (`server-panel`), separato da quello dei siti.
 - Non ha privilegi propri: ogni modifica passa da `/usr/local/sbin/server-panel-helper`, l'unico comando che
   l'utente `panel` può eseguire con sudo. L'helper controlla azione e argomenti e chiama gli stessi script
@@ -599,9 +605,17 @@ account FTP legati a un sito usano le cartelle del sito, già in elenco.
 - **Permessi.** File nuovi nei siti: 640 (cartelle 2750), gruppo `www-data`. Nelle app: 644 (cartelle 755) con il
   proprietario della cartella che li contiene. Nei percorsi FTP: 640 (cartelle 750), come i file caricati via FTP; gli
   account mantengono l'accesso che hanno sul percorso. Un file sovrascritto mantiene i permessi che aveva.
+- **Decompressione.** Con un archivio selezionato, «Decomprimi» lo estrae nella directory corrente o in una sua sottodirectory,
+  creata se non esiste. Tipi gestiti: zip, tar, tar.gz/tgz, tar.bz2/tbz2, tar.xz/txz, tar.zst/tzst e i singoli file gz, bz2, xz, zst.
+  Valgono i controlli e i limiti degli zip caricati; l'archivio resta dov'è.
+- **File di testo.** «Apri» mostra il file selezionato in un riquadro della pagina, con la sintassi colorata in base al nome (PHP,
+  HTML, CSS, JavaScript, JSON, YAML, SQL, shell, Python, Apache, Nginx, ini e altri). «Salva» salva e chiude, Ctrl+S salva
+  senza chiudere, «Disancora» sposta il riquadro in una nuova scheda del browser con le modifiche non ancora salvate. Restano
+  uguali permessi, proprietario, codifica (UTF-8 o ISO-8859-1) e fine riga. Se nel frattempo il file è cambiato sul server,
+  il pannello chiede prima di sovrascriverlo. Log e `compose.yaml` si aprono in sola lettura; i file binari non si aprono.
 - **Eliminazione** definitiva, dopo un riepilogo con numero di file e dimensione: non c'è un cestino.
 - Limiti in `config/server.conf` (`FILES_MAX_UPLOAD_MB`, `FILES_MAX_ZIP_MB`, `FILES_MAX_EXTRACT_MB`,
-  `FILES_MAX_EXTRACT_FILES`); se mancano valgono 1024, 2048, 2048 e 50000. Dopo una modifica rilancia `panel/install-panel.sh`.
+  `FILES_MAX_EXTRACT_FILES`, `FILES_MAX_EDIT_MB`); se mancano valgono 1024, 2048, 2048, 50000 e 2. Dopo una modifica rilancia `panel/install-panel.sh`.
 - Download e modifiche finiscono nel registro del pannello. I resti dei caricamenti interrotti vengono eliminati ogni
   giorno (`server-panel-files-cleanup.timer`).
 - Di una cartella si mostrano al massimo 5.000 elementi; oltre compare una ricerca per nome su tutta la cartella.
@@ -615,7 +629,7 @@ altre app TOTP). È obbligatoria per tutti gli utenti e riguarda solo il pannell
 
 - **Primo accesso**: chi non ha un'app associata la associa subito dopo la password, inquadrando un codice QR. Alla fine
   riceve 10 codici di recupero, mostrati una volta sola: ognuno vale un accesso senza telefono.
-- **Scheda dell'utente** (*Utenti pannello*, clic sul nome): associa o sostituisci l'app, nuovi codici di recupero, azzera
+- **Scheda dell'utente** (*Sistema > Utenti pannello*, clic sul nome): associa o sostituisci l'app, nuovi codici di recupero, azzera
   l'associazione, IP senza codice, password. **Conferma con il proprio codice** (senza password) quando si agisce su un
   amministratore, si nomina o si toglie un amministratore, o si modifica il proprio utente. Un amministratore non deve
   confermare per creare, modificare o eliminare gli altri utenti e i gruppi. Chi non ha ancora un'app conferma con la password.
@@ -645,7 +659,7 @@ server serve anche quel file, altrimenti ogni utente va azzerato e deve riassoci
 ### Utenti con diritti limitati
 
 Ogni utente ha i diritti dei gruppi di cui fa parte più quelli assegnati direttamente a lui. I diritti si sommano e
-valgono da subito, anche per chi è già collegato. Si gestiscono da *Utenti pannello*; il codice serve solo per gli
+valgono da subito, anche per chi è già collegato. Si gestiscono da *Sistema > Utenti pannello*; il codice serve solo per gli
 amministratori.
 
 | Autorizzazione | Che cosa permette |

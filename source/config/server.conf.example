@@ -106,6 +106,7 @@ PANEL_MFA="yes"
 FILES_MAX_UPLOAD_MB="1024"             # dimensione massima di un file caricato
 FILES_MAX_ZIP_MB="2048"                # massimo per un download in zip (prima della compressione)
 FILES_MAX_EXTRACT_MB="2048"            # massimo per uno zip caricato, una volta aperto
+FILES_MAX_EDIT_MB="2"                  # massimo per aprire un file di testo nell'editor
 FILES_MAX_EXTRACT_FILES="50000"        # numero massimo di elementi in uno zip caricato
 
 # ---------- Script 4: FTPS (Pure-FTPd) ----------------------------------------

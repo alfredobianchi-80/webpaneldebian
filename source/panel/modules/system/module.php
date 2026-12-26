@@ -4,12 +4,13 @@
  *   dashboard   database di sistema, moduli mancanti dei siti
  *   apache      moduli Apache, parametri PHP
  *   updates     aggiornamento del pannello, da file zip, ultima operazione
+ *   users       utenti e gruppi del pannello: la pagina è /users, nel modulo users
  */
 declare(strict_types=1);
 
 const SYS_RE_PKG = '/^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$/';
 
-const SYS_TABS = ['dashboard' => 'Dashboard', 'apache' => 'Apache', 'updates' => 'Aggiornamenti'];
+const SYS_TABS = ['dashboard' => 'Dashboard', 'apache' => 'Apache', 'updates' => 'Aggiornamenti', 'users' => 'Utenti pannello'];
 
 /** A che cosa servono i moduli Apache più comuni */
 const SYS_APACHE_DESC = [
@@ -43,10 +44,10 @@ const SYS_PHP_PARAMS = [
     'date.timezone' => ['Fuso orario', 'es. Europe/Rome'],
 ];
 
-function sys_tab_url(string $tab, string $anchor = ''): string { return '/system?tab=' . $tab . ($anchor !== '' ? "#$anchor" : ''); }
+function sys_tab_url(string $tab, string $anchor = ''): string { return ($tab === 'users' ? '/users' : '/system?tab=' . $tab) . ($anchor !== '' ? "#$anchor" : ''); }
 function sys_tabs(string $cur): string {
     $h = '';
-    foreach (SYS_TABS as $k => $l) $h .= '<a href="' . h(sys_tab_url($k)) . '"' . ($k === $cur ? ' class="active" aria-current="page"' : '') . '>' . h($l) . '</a>';
+    foreach (SYS_TABS as $k => $l) if (can_route('GET ' . parse_url(sys_tab_url($k), PHP_URL_PATH))) $h .= '<a href="' . h(sys_tab_url($k)) . '"' . ($k === $cur ? ' class="active" aria-current="page"' : '') . '>' . h($l) . '</a>';
     return '<nav class="tabs page-tabs">' . $h . '</nav>';
 }
 
@@ -326,6 +327,7 @@ return [
     ],
     'routes' => [
         'GET /system' => function () {
+            if (get('tab') === 'users') redirect('/users');
             $tab = isset(SYS_TABS[get('tab')]) ? get('tab') : 'dashboard';
             page('Sistema', sys_tabs($tab) . match ($tab) { 'apache' => sys_page_apache(), 'updates' => sys_page_updates(), default => sys_page_dashboard() });
         },

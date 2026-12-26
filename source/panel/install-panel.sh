@@ -76,9 +76,9 @@ if is_yes "$PANEL_MFA"; then clock_check; fi
 # -----------------------------------------------------------------------------
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
-# bubblewrap e acl servono al file manager (file-admin.sh)
+# bubblewrap e acl servono al file manager (file-admin.sh); bzip2, xz-utils e zstd ai suoi archivi
 # qrencode crea il codice QR per le app di autenticazione
-apt_install sudo openssl zip unzip bubblewrap acl qrencode "php$PHP_VER-sqlite3"
+apt_install sudo openssl zip unzip bubblewrap acl qrencode gzip bzip2 xz-utils zstd "php$PHP_VER-sqlite3"
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"

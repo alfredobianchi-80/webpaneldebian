@@ -1,6 +1,7 @@
 <?php
 /** Modulo: container e app Docker Compose (docker-admin.sh) */
 declare(strict_types=1);
+require_once __DIR__ . '/templates.php';
 
 const RE_APP = '/^[a-z0-9][a-z0-9_-]{0,31}$/';
 const RE_CT = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/';
@@ -136,8 +137,8 @@ return [
         'GET /docker/app' => 'docker.view', 'POST /docker/app-edit' => 'docker.manage', 'POST /docker/app-do' => 'docker.manage',
         'POST /docker/app-del' => 'docker.manage', 'POST /docker/ct' => 'docker.manage', 'GET /docker/logs' => 'docker.view',
         'POST /docker/prune' => 'docker.manage',
-    ],
-    'routes' => [
+    ] + TPL_ACCESS,
+    'routes' => tpl_routes() + [
         'GET /docker' => function () {
             $apps = dk_apps();
             $arows = '';
@@ -175,9 +176,10 @@ return [
 <section class="card"><h2>Nuova app</h2>
 <form method="post" action="/docker/app-add" data-busy>' . csrf_field() . '
 <label>Nome <input name="name" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required placeholder="es. gitea" value="' . h($draft['name']) . '"></label>
-<label>File compose <textarea name="compose" rows="12" spellcheck="false" required placeholder="' . h(DOCKER_EXAMPLE) . '">' . h($draft['compose']) . '</textarea></label>
+' . tpl_select() . '
+<label>File compose <textarea name="compose" id="dk-compose" rows="12" spellcheck="false" required placeholder="' . h(DOCKER_EXAMPLE) . '">' . h($draft['compose']) . '</textarea></label>
 <label class="check"><input type="checkbox" name="up" value="1" data-default' . ($draft['up'] ? ' checked' : '') . '> Avvia subito (scarica le immagini)</label>
-<div class="buttons"><button class="btn primary">Crea</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form></section>') . '</div>
+<div class="buttons"><button class="btn primary">Crea</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form></section>' . asset_script('templates.js')) . '</div>
 <section class="card"><h2>Container</h2>' . dk_ct_table(dk_with_stats(dk_containers()), '') . '</section>
 <section class="card"><h2>Immagini</h2>
 <table><tr><th>Immagine</th><th>Dimensione</th><th>Creata</th></tr>' . $irows . '</table>

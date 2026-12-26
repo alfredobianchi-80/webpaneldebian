@@ -1,0 +1,31 @@
+CodeMirror 5.65.21 (https://codemirror.net/5/), licenza MIT, usato dall'editor del file manager.
+codemirror.js e' l'unione minimizzata (terser) di questi file del pacchetto npm "codemirror":
+  lib/codemirror.js
+  addon/edit/matchbrackets.js
+  addon/dialog/dialog.js
+  addon/search/searchcursor.js
+  addon/search/search.js
+  addon/selection/active-line.js
+  addon/mode/simple.js
+  addon/mode/overlay.js
+  mode/xml/xml.js
+  mode/javascript/javascript.js
+  mode/css/css.js
+  mode/htmlmixed/htmlmixed.js
+  mode/clike/clike.js
+  mode/php/php.js
+  mode/shell/shell.js
+  mode/yaml/yaml.js
+  mode/python/python.js
+  mode/sql/sql.js
+  mode/nginx/nginx.js
+  mode/properties/properties.js
+  mode/toml/toml.js
+  mode/markdown/markdown.js
+  mode/dockerfile/dockerfile.js
+  mode/diff/diff.js
+  mode/perl/perl.js
+  mode/ruby/ruby.js
+  mode/go/go.js
+  mode/lua/lua.js
+codemirror.css = lib/codemirror.css + addon/dialog/dialog.css

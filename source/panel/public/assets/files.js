@@ -67,10 +67,19 @@
     all('[data-need]').forEach(function (b) {
       var ok = b.getAttribute('data-need') === 'one' ? sel.length === 1 : sel.length > 0;
       if (b.hasAttribute('data-edit') && prot) ok = false;
+      var only = b.getAttribute('data-only');
+      if (ok && only === 'file') ok = sel[0].closest('tr').getAttribute('data-dir') === '0';
+      if (ok && only === 'archive') ok = sel[0].closest('tr').getAttribute('data-dir') === '0' && isArchive(decode(sel[0].value), b);
       b.disabled = !ok;
       b.title = b.hasAttribute('data-edit') && prot ? 'compose.yaml si modifica solo dalla pagina dell\'app' : '';
     });
+    var un = document.getElementById('fm-unpack'), ub = root.querySelector('[data-only=archive]');
+    if (un && ub.disabled) un.hidden = true;
     if (sel.length === 0 || prot) ['fm-move', 'fm-rename'].forEach(function (id) { var p = document.getElementById(id); if (p) p.hidden = true; });
+  }
+  function isArchive(name, b) {
+    name = name.toLowerCase();
+    return b.getAttribute('data-archives').split(' ').some(function (x) { return name.length > x.length + 1 && name.slice(-x.length - 1) === '.' + x; });
   }
   boxAll.addEventListener('change', function () {
     boxes().forEach(function (c) { if (!c.closest('tr').hidden) c.checked = boxAll.checked; });
@@ -96,10 +105,28 @@
       if (!open) return;
       if (p.id === 'fm-move') tree(startDir);
       if (p.id === 'fm-rename') { var n = p.querySelector('input[name=name]'); n.value = decode(selected()[0].value); n.focus(); n.select(); }
+      if (p.id === 'fm-unpack') unpackPanel(p);
       if (p.id === 'fm-mkdir') p.querySelector('input[name=name]').focus();
     });
   });
   all('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('.fm-panel').hidden = true; }); });
+  function unpackPanel(p) {
+    var name = decode(selected()[0].value), sub = p.querySelector('input[name=sub]');
+    p.querySelector('.fm-unpack-name').textContent = name;
+    sub.value = name.replace(/(\.tar)?\.[^.]+$/i, '');   // proposta: il nome dell'archivio
+    unpackSub(p);
+  }
+  function unpackSub(p) {
+    var on = p.querySelector('input[name=where][value=sub]').checked, sub = p.querySelector('input[name=sub]');
+    p.querySelector('.fm-unpack-sub').hidden = !on; sub.required = on;
+    if (on) sub.focus();
+  }
+  all('#fm-unpack input[name=where]').forEach(function (r) { r.addEventListener('change', function () { unpackSub(document.getElementById('fm-unpack')); }); });
+  var unpackForm = document.querySelector('#fm-unpack form');
+  if (unpackForm) unpackForm.addEventListener('submit', function () {
+    var b = unpackForm.querySelector('.btn.primary');
+    setTimeout(function () { b.disabled = true; b.textContent = 'Attendere…'; }, 0);
+  });
   function decode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
 
   // ------------------------------------------ scelta della destinazione ----
@@ -211,6 +238,10 @@
     });
     window.addEventListener('beforeunload', function (e) { if (busy) e.preventDefault(); });
   }
+
+  // Editor (editor.js)
+  var openBtn = document.getElementById('fm-open');
+  if (openBtn) openBtn.addEventListener('click', function () { window.fmEditor.open(selected()[0].value); });
 
   update();
   window.addEventListener('pageshow', update);   // tornando indietro il browser ripristina le caselle

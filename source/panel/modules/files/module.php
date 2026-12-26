@@ -9,6 +9,8 @@
 declare(strict_types=1);
 
 const FM_MAX_ROWS = 5000;
+// Archivi che si possono decomprimere (stesso elenco in archive_format, lib/files-box.sh)
+const FM_ARCHIVES = ['zip', 'tar', 'tar.gz', 'tgz', 'tar.bz2', 'tbz2', 'tar.xz', 'txz', 'tar.zst', 'tzst', 'gz', 'bz2', 'xz', 'zst'];
 const FM_CHUNK = 16777216;   // blocchi di caricamento: sotto upload_max_filesize (64 MB)
 
 /**
@@ -176,6 +178,39 @@ function fm_download(array $e, string $dir, array $names, bool $zip): never {
     exit;
 }
 
+/** Nome di un file dalla richiesta, codificato come i percorsi */
+function fm_name(): string { return isset($_POST['n']) ? rawurldecode((string)$_POST['n']) : (is_string($_GET['n'] ?? '') ? ($_GET['n'] ?? '') : ''); }
+/**
+ * File di testo per l'editor (editor.js): testo in UTF-8 e ciò che serve per risalvarlo uguale.
+ * enc = latin1 se i byte non sono UTF-8 valido (ISO-8859-1: ogni byte ha un carattere, non si perde nulla).
+ */
+function fm_text(array $e, string $dir, string $name): array {
+    $r = fm_run('read', $e['id'], [$dir, $name]);
+    if (!$r['ok']) return ['ok' => false, 'msg' => fm_err($r)];
+    [$head, $text] = explode("\n", $r['out'], 2) + [1 => ''];
+    [$size, $mtime, $sha, $mode] = explode("\t", $head) + ['', '', '', 'ro'];
+    $bom = str_starts_with($text, "\u{FEFF}");
+    if ($bom) $text = substr($text, 3);
+    $enc = mb_check_encoding($text, 'UTF-8') ? 'utf8' : 'latin1';
+    if ($enc === 'latin1') $text = mb_convert_encoding($text, 'UTF-8', 'ISO-8859-1');
+    $crlf = substr_count($text, "\r\n"); $lf = substr_count($text, "\n") - $crlf; $cr = substr_count($text, "\r") - $crlf;
+    return ['ok' => true, 'text' => $text, 'sha' => $sha, 'size' => (int)$size, 'mtime' => date('d/m/Y H:i', (int)$mtime),
+        'rw' => $mode === 'rw' && can('files.manage') && !$e['ro'], 'bom' => $bom, 'enc' => $enc,
+        'eol' => $cr > $crlf + $lf ? 'cr' : ($crlf > $lf ? 'crlf' : 'lf'), 'mixed' => ($crlf > 0) + ($lf > 0) + ($cr > 0) > 1];
+}
+/** Riquadro dell'editor: nascosto nella pagina della cartella, a tutta pagina nella scheda separata */
+function fm_editor(array $e, string $dir, string $name = ''): string {
+    $own = $name !== '';
+    return '<link rel="stylesheet" href="/assets/codemirror/codemirror.css?v=' . h(panel_version()) . '"><section class="card fm-editor' . ($own ? ' fm-own' : '') . '" id="fm-editor"'
+        . ($own ? '' : ' hidden') . ' data-e="' . h($e['id']) . '" data-p="' . h(rawurlencode($dir)) . '" data-n="' . h(rawurlencode($name)) . '" data-back="' . h(fm_url($e['id'], $dir)) . '">'
+        . csrf_field() . '<div class="fm-ed-bar"><h3 class="fm-ed-name"></h3><span class="fm-sep"></span>'
+        . ($own ? '' : '<button type="button" class="btn" data-ed="detach" title="Apre il file in una nuova scheda del browser">Disancora</button>')
+        . '<button type="button" class="btn" data-ed="close">Chiudi</button>'
+        . only('/files/save', '<button type="button" class="btn primary" data-ed="save">Salva</button>') . '</div>
+<div class="fm-ed-msg" role="status" hidden></div><div class="fm-ed-box"></div><p class="fm-ed-info muted"></p></section>'
+        . asset_script('codemirror/codemirror.js') . asset_script('editor.js');
+}
+
 /** Finestra a comparsa della barra delle azioni */
 function fm_panel(string $id, string $title, string $body): string {
     return '<div class="fm-panel subpanel" id="' . $id . '" hidden><h3>' . $title . '</h3>' . $body . '</div>';
@@ -185,6 +220,7 @@ return [
     'id' => 'files', 'title' => 'File', 'path' => '/files', 'order' => 37,
     'access' => [
         'GET /files' => 'files.view', 'GET /files/view' => 'files.view', 'GET /files/dirs' => 'files.view', 'GET /files/get' => 'files.download',
+        'GET /files/edit' => 'files.download', 'GET /files/text' => 'files.download', 'POST /files/save' => 'files.manage', 'POST /files/unpack' => 'files.manage',
         'POST /files/download' => 'files.download', 'POST /files/mkdir' => 'files.manage', 'POST /files/rename' => 'files.manage',
         'POST /files/move' => 'files.manage', 'POST /files/delete' => 'files.manage', 'POST /files/upload' => 'files.manage',
     ],
@@ -260,11 +296,13 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
             $up = $dir === '' ? '' : '<tr class="fm-up"><td></td><td colspan="6"><a class="fm-name fm-dir" href="'
                 . h(fm_url($e['id'], str_contains($dir, '/') ? dirname($dir) : '')) . '">..</a> <small class="muted">cartella superiore</small></td></tr>';
             $bar = '<div class="fm-bar"><span class="fm-count muted">Nessun elemento selezionato</span>'
+                . ($canGet ? '<button type="button" class="btn" data-need="one" data-only="file" id="fm-open">Apri</button>' : '')
                 . only('/files/download', $selForm('/files/download') . '<button class="btn" data-need="1">Scarica</button></form>');
             $panels = '';
             if ($canEdit) {
                 $bar .= '<button type="button" class="btn" data-need="1" data-edit data-panel="fm-move">Sposta</button>'
                     . '<button type="button" class="btn" data-need="one" data-edit data-panel="fm-rename">Rinomina</button>'
+                    . '<button type="button" class="btn" data-need="one" data-only="archive" data-archives="' . h(implode(' ', FM_ARCHIVES)) . '" data-panel="fm-unpack">Decomprimi</button>'
                     . $selForm('/files/delete') . '<button class="btn warn" data-need="1" data-edit>Elimina</button></form>'
                     . '<span class="fm-sep"></span><button type="button" class="btn" data-panel="fm-mkdir">Nuova cartella</button>'
                     . '<button type="button" class="btn primary" data-panel="fm-upload">Carica</button>';
@@ -273,6 +311,14 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                     . $selForm('/files/move') . '<input type="hidden" name="dest"><div class="buttons"><button class="btn primary">Sposta qui</button><button type="button" class="btn" data-close>Annulla</button></div></form>')
                     . fm_panel('fm-rename', 'Rinomina', $selForm('/files/rename') . '<label>Nuovo nome <input name="name" maxlength="255" required autocomplete="off" spellcheck="false"></label>
 <div class="buttons"><button class="btn primary">Rinomina</button><button type="button" class="btn" data-close>Annulla</button></div></form>')
+                    . fm_panel('fm-unpack', 'Decomprimi l\'archivio', $selForm('/files/unpack') . '<p>Dove decomprimere <b class="fm-unpack-name"></b>?</p>
+<label class="check"><input type="radio" name="where" value="here" checked> Nella directory corrente</label>
+<label class="check"><input type="radio" name="where" value="sub"> Nella directory indicata</label>
+<label class="fm-unpack-sub" hidden>Sottodirectory di quella corrente (creata se non esiste) <input name="sub" maxlength="1000" autocomplete="off" spellcheck="false"></label>
+<label>Se un file esiste già <select name="policy"><option value="skip">salta: tieni quello sul server</option><option value="overwrite">sovrascrivi</option></select></label>
+<p class="muted">L\'archivio non viene eliminato. Può contenere fino a ' . h($info['files_max_extract_mb'] ?? '2048') . ' MB e '
+                        . number_format((int)($info['files_max_extract_files'] ?? 50000), 0, ',', '.') . ' file. Tipi gestiti: ' . h(implode(', ', FM_ARCHIVES)) . '.</p>
+<div class="buttons"><button class="btn primary">Decomprimi</button><button type="button" class="btn" data-close>Annulla</button></div></form>')
                     . fm_panel('fm-mkdir', 'Nuova cartella', '<form method="post" action="/files/mkdir">' . $hidden . '<label>Nome <input name="name" maxlength="255" required autocomplete="off" spellcheck="false"></label>
 <div class="buttons"><button class="btn primary">Crea</button><button type="button" class="btn" data-close>Annulla</button></div></form>')
                     . fm_panel('fm-upload', 'Carica in questa cartella', '<form method="post" action="/files/upload" id="fm-upform" data-chunk="' . FM_CHUNK . '">' . $hidden . '
@@ -300,7 +346,7 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
             }
             $th = fn(string $k, string $l, string $c = '') => '<th' . ($c !== '' ? ' class="' . $c . '"' : '') . '><button type="button" class="fm-sort" data-sort="' . $k . '">' . $l . '</button></th>';
             if (!$canGet) $searchBox .= '<p class="muted">Sola lettura: vedi i nomi dei file, ma non puoi aprirli né scaricarli.</p>';
-            page(h(fm_title($e)), $warn . $searchBox . '<section class="card fm' . ($bar === '' ? ' fm-ro' : '') . '" id="fm">' . $bar . $panels
+            page(fm_title($e), $warn . $searchBox . ($canGet ? fm_editor($e, $dir) : '') . '<section class="card fm' . ($bar === '' ? ' fm-ro' : '') . '" id="fm">' . $bar . $panels
                 . ($items ? filter_bar('fm-table', [
                     ['key' => 'nome', 'label' => 'Nome', 'type' => 'text', 'placeholder' => 'es. .php, index'],
                     ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => filter_options($types)],
@@ -337,7 +383,55 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
             fm_download($e, $dir, $names, $zip);
         },
 
+        // ------------------------------------------------- file di testo ----
+        'GET /files/edit' => function () {   // editor in una scheda propria del browser
+            $e = fm_el(); $dir = fm_dir(); $n = fm_name();
+            if ($n === '') redirect(fm_url($e['id'], $dir));
+            page(mb_scrub($n, 'UTF-8'), fm_editor($e, $dir, $n), fm_crumbs($e, $dir));
+        },
+        'GET /files/text' => function () {
+            $e = fm_el(); $dir = fm_dir(); $n = fm_name();
+            $t = fm_text($e, $dir, $n);
+            fm_audit('apri', $e, $dir, [$n], $t['ok']);
+            fm_json($t);
+        },
+        'POST /files/save' => function () {
+            $e = fm_el(); $dir = fm_dir(); $n = fm_name(); $f = $_FILES['data'] ?? null;
+            if (!is_array($f) || $f['error'] !== UPLOAD_ERR_OK) fm_json(['ok' => false, 'msg' => 'Contenuto non ricevuto: file non salvato']);
+            $text = (string)file_get_contents($f['tmp_name']);
+            if (!mb_check_encoding($text, 'UTF-8')) fm_json(['ok' => false, 'msg' => 'Contenuto non valido: file non salvato']);
+            if (post('enc') === 'latin1') {
+                $l = mb_convert_encoding($text, 'ISO-8859-1', 'UTF-8');
+                if (mb_convert_encoding($l, 'UTF-8', 'ISO-8859-1') !== $text) {
+                    fm_json(['ok' => false, 'msg' => 'Il file è in codifica ISO-8859-1 e il testo contiene caratteri che lì non esistono (per esempio € o emoji): toglili per salvare']);
+                }
+                $text = $l;
+            }
+            if (post('bom') === '1') $text = "\u{FEFF}" . $text;
+            $r = helper(['files', 'write', $e['id']], fm_stdin([$dir, $n, post('sha'), strlen($text)]) . $text);
+            $res = explode("\t", trim($r['out']));
+            if ($r['ok'] && $res[0] === 'conflict') fm_json(['ok' => false, 'conflict' => true, 'msg' => 'Il file sul server è cambiato dopo che l\'hai aperto']);
+            fm_audit('salva', $e, $dir, [$n], $r['ok']);
+            if (!$r['ok']) fm_json(['ok' => false, 'msg' => fm_err($r)]);
+            if (post('close') === '1') flash('ok', 'File «' . mb_scrub($n, 'UTF-8') . '» salvato.');
+            fm_json(['ok' => true, 'sha' => $res[1] ?? '']);
+        },
+
         // ------------------------------------------------------- modifica ----
+        'POST /files/unpack' => function () {
+            $e = fm_el(); $dir = fm_dir(); $n = fm_sel()[0] ?? ''; $here = post('where') !== 'sub';
+            $sub = $here ? '' : rtrim((string)($_POST['sub'] ?? ''), '/');
+            if ($n === '') { flash('warn', 'Seleziona un archivio.'); redirect(fm_url($e['id'], $dir)); }
+            if (!$here && trim($sub) === '') { flash('error', 'Archivio non decompresso.', 'Scrivi il nome della directory.'); redirect(fm_url($e['id'], $dir)); }
+            $r = fm_run('unpack', $e['id'], [$dir, $n, $sub, post('policy') === 'overwrite' ? 'overwrite' : 'skip']);
+            fm_audit('decomprimi', $e, $dir, [$n . ($here ? '' : ' in ' . $sub)], $r['ok']);
+            if ($r['ok']) {
+                $c = explode("\t", trim($r['out'])) + ['', '0', '0', '0', ''];
+                flash('ok', "Archivio «{$n}» decompresso" . ($here ? '' : " in «{$sub}»") . ": {$c[1]} file nuovi, {$c[2]} sostituiti, {$c[3]} saltati perché già presenti."
+                    . ($c[4] === 'yes' ? ' Il file compose.yaml contenuto nell\'archivio è stato ignorato: si modifica dalla pagina dell\'app.' : ''));
+            } else flash('error', 'Archivio non decompresso.', fm_err($r));
+            redirect(fm_url($e['id'], $r['ok'] && !$here ? fm_join($dir, $sub) : $dir));
+        },
         'POST /files/mkdir' => function () {
             $e = fm_el(); $dir = fm_dir(); $n = (string)($_POST['name'] ?? '');
             $r = fm_run('mkdir', $e['id'], [$dir, $n]);

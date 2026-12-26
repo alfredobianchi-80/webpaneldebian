@@ -24,6 +24,14 @@
 #   mv     <elemento> <cartella> <destinazione> <nomi...>
 #   rm     <elemento> <cartella> <nomi...>
 #   upload-start|upload-chunk|upload-finish|extract|upload-abort   (pannello)
+#   unpack <elemento> <cartella> <archivio> <sottocartella> <skip|overwrite>
+#                                           decomprime un archivio nella cartella o in
+#                                           una sottocartella, creata se manca ("" = nella
+#                                           cartella): zip, tar (anche gz, bz2, xz, zst),
+#                                           gz, bz2, xz, zst
+#   read   <elemento> <cartella> <nome>     file di testo: dati (prima riga) e contenuto
+#   write  <elemento> <cartella> <nome> <sha256|force> <byte>
+#                                           riscrive un file di testo (contenuto da stdin)
 #   cleanup                                 elimina i caricamenti interrotti da
 #                                           più di un giorno (timer giornaliero)
 #
@@ -49,6 +57,7 @@ num() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]] || die "$2 non valido in server.conf: $1
 MAX_UPLOAD="$(num "${FILES_MAX_UPLOAD_MB:-1024}" FILES_MAX_UPLOAD_MB)"
 MAX_ZIP="$(num "${FILES_MAX_ZIP_MB:-2048}" FILES_MAX_ZIP_MB)"
 MAX_EXTRACT="$(num "${FILES_MAX_EXTRACT_MB:-2048}" FILES_MAX_EXTRACT_MB)"
+MAX_EDIT="$(num "${FILES_MAX_EDIT_MB:-2}" FILES_MAX_EDIT_MB)"
 MAX_FILES="$(num "${FILES_MAX_EXTRACT_FILES:-50000}" FILES_MAX_EXTRACT_FILES)"
 
 site_list() {
@@ -191,7 +200,7 @@ box() {   # box <comando> [argomenti...]
   bwrap "${a[@]}" --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
     --clearenv --setenv PATH /usr/bin:/bin --setenv LC_ALL C.UTF-8 --setenv HOME /tmp \
     --setenv FB_MAX_UPLOAD "$((MAX_UPLOAD * 1048576))" --setenv FB_MAX_ZIP "$((MAX_ZIP * 1048576))" \
-    --setenv FB_MAX_EXTRACT "$((MAX_EXTRACT * 1048576))" --setenv FB_MAX_FILES "$MAX_FILES" \
+    --setenv FB_MAX_EXTRACT "$((MAX_EXTRACT * 1048576))" --setenv FB_MAX_FILES "$MAX_FILES" --setenv FB_MAX_EDIT "$((MAX_EDIT * 1048576))" \
     --setenv FB_FMODE "$FMODE" --setenv FB_DMODE "$DMODE" \
     -- "${run[@]}" bash -c "$(cat "$BASE/lib/files-box.sh")" files-box "$c" "$ROOT" "$KIND" "$@"
 }
@@ -231,9 +240,12 @@ case "$cmd" in
   upload-finish) want $# 5 5; [[ "$5" =~ ^(skip|overwrite)$ ]] || die "Argomenti errati" ;;
   extract)       want $# 4 4; [[ "$4" =~ ^(skip|overwrite)$ ]] || die "Argomenti errati" ;;
   upload-abort)  want $# 2 2 ;;
+  unpack)        want $# 4 4; [[ "$4" =~ ^(skip|overwrite)$ ]] || die "Argomenti errati" ;;
+  read)          want $# 2 2 ;;
+  write)         want $# 4 4; [[ "$3" =~ ^([0-9a-f]{64}|force)$ ]] || die "Argomenti errati" ;;
   *) die "Comando sconosciuto: $cmd" ;;
 esac
-if [[ $KIND == logs && ! "$cmd" =~ ^(list|dirs|count|get|zip)$ ]]; then die "I log sono in sola lettura"; fi
+if [[ $KIND == logs && ! "$cmd" =~ ^(list|dirs|count|get|zip|read)$ ]]; then die "I log sono in sola lettura"; fi
 # L'errore è già stato scritto dall'ambiente isolato
 trap - ERR
 rc=0; box "$cmd" "$@" || rc=$?

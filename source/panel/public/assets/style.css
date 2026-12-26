@@ -193,3 +193,17 @@ th[aria-sort=descending] .fm-sort::after { content: " \25BC"; }
 .perms label.check { align-items: flex-start; margin-bottom: 8px; }
 .perms label.check input { margin-top: 4px; }
 .perms small { display: block; color: var(--muted); }
+/* Editor dei file di testo (assets/editor.js) */
+.fm-ed-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.fm-ed-bar h3 { margin: 0; font-size: 15px; word-break: break-all; }
+.fm-ed-bar .fm-sep { flex: 1; }
+.fm-ed-msg { background: #fef3c7; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; }
+.fm-ed-msg.fm-ko { background: var(--errbg); color: #b91c1c; }
+.fm-ed-info { margin: 8px 0 0; font-size: 13px; }
+.fm-ed-box .CodeMirror { height: 60vh; min-height: 240px; border: 1px solid var(--line); border-radius: 6px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; line-height: 1.5; }
+.fm-own .CodeMirror { height: calc(100vh - 290px); }
+.fm-ed-box .CodeMirror-dialog input { display: inline-block; width: 16em; margin: 0; }
+.fm-ro-text .CodeMirror { background: #f8fafc; }
+.fm-ed-box .cm-comment { color: #6b7280; }
+.fm-unpack-sub[hidden] { display: none; }
+label.check input[type=radio] { width: auto; margin: 0; }

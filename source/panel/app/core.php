@@ -46,12 +46,12 @@ function db(): PDO {
         id INTEGER PRIMARY KEY, ts TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         username TEXT, ip TEXT, action TEXT, detail TEXT, ok INTEGER)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT, ts INTEGER)');
-    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 3) db_upgrade($pdo);
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 4) db_upgrade($pdo);
     return $pdo;
 }
 
 /** Aggiornamento del database: 1 = due fattori e sessioni revocabili (0.11.0), 2 = gruppi (0.12.0),
- *  3 = cambio password (0.14.0) */
+ *  3 = cambio password (0.14.0), 4 = template delle app Docker (0.15.4) */
 function db_upgrade(PDO $pdo): void {
     $pdo->exec('BEGIN IMMEDIATE');
     // Un'altra richiesta può averlo già fatto mentre questa aspettava
@@ -73,6 +73,12 @@ function db_upgrade(PDO $pdo): void {
         $pdo->exec('ALTER TABLE users ADD COLUMN password_changed TEXT');     // NULL = prima della 0.14.0
         $pdo->exec('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0');
         $pdo->exec('PRAGMA user_version=3');
+    }
+    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 4) {
+        $pdo->exec("CREATE TABLE docker_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, version INTEGER NOT NULL,
+            description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', compose TEXT NOT NULL, obsolete INTEGER NOT NULL DEFAULT 0,
+            updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_by TEXT NOT NULL DEFAULT '', UNIQUE (code, version))");
+        $pdo->exec('PRAGMA user_version=4');
     }
     $pdo->exec('COMMIT');
 }
@@ -429,7 +435,8 @@ function dispatch(array $modules): void {
                 deny();
             }
             if (str_starts_with($key, 'POST ')) csrf_check();
-            $GLOBALS['active_module'] = $m['id'];
+            // 'parent': le pagine sotto il percorso del modulo stanno in una scheda di un'altra voce del menu
+            $GLOBALS['active_module'] = isset($m['parent']) && str_starts_with($path, $m['path']) ? $m['parent'] : $m['id'];
             ($m['routes'][$key])();
             return;
         }

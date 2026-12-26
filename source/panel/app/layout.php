@@ -51,7 +51,7 @@ function page(string $title, string $body, array|string $breadcrumb = []): void 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{$title} · Server Panel</title>
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/style.css?v={$version}">
 </head>
 <body>
 <header class="top">
@@ -111,8 +111,8 @@ document.addEventListener('click', function (e) {
   if (first) first.focus();
 });
 </script>
-<script src="/assets/filters.js"></script>
-<script src="/assets/files.js"></script>
+<script src="/assets/filters.js?v={$version}"></script>
+<script src="/assets/files.js?v={$version}"></script>
 </body>
 </html>
 HTML;
@@ -140,6 +140,9 @@ function button_form(string $action, array $fields, string $label, string $class
     foreach ($fields as $k => $v) $html .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">';
     return $html . '<button class="btn ' . h($class) . '">' . h($label) . '</button></form>';
 }
+
+/** Script in assets/ usato solo da alcune pagine; la versione evita che dopo un aggiornamento resti quello vecchio */
+function asset_script(string $file): string { return '<script src="/assets/' . h($file . '?v=' . panel_version()) . '"></script>'; }
 
 /**
  * Barra dei filtri di un elenco (vedi assets/filters.js).

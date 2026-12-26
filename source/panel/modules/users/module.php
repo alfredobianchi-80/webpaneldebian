@@ -102,7 +102,7 @@ function card_user(string $name): array {
 function card_url(array $u): string { return is_me($u) ? '/profile' : '/users/view?u=' . rawurlencode($u['username']); }
 /** Percorso in alto: «Utenti pannello» solo a chi può aprirla */
 function card_crumbs(array $u, array $more = []): array {
-    return (can('users.manage') ? ['Utenti pannello' => '/users'] : []) + [is_me($u) ? 'Il tuo profilo' : $u['username'] => $more ? card_url($u) : ''] + $more;
+    return (can('users.manage') ? ['Sistema' => '/system', 'Utenti pannello' => '/users'] : []) + [is_me($u) ? 'Il tuo profilo' : $u['username'] => $more ? card_url($u) : ''] + $more;
 }
 /** Utente di un'associazione avviata dalla scheda; ricontrolla che si possa ancora agire su di lui */
 function enroll_card_user(): array {
@@ -240,6 +240,7 @@ const MFA_OFF_NOTE = '<div class="flash warn"><strong>L\'autenticazione a due fa
 
 return [
     'id' => 'users', 'title' => 'Utenti pannello', 'path' => '/users', 'order' => 90,
+    'menu' => false, 'parent' => 'system',   // si apre come scheda di Sistema (sys_tabs)
     'access' => [
         'GET /login' => 'public', 'POST /login' => 'public', 'GET /login/code' => 'public', 'POST /login/code' => 'public',
         'GET /login/setup' => 'public', 'POST /login/setup' => 'public', 'POST /login/later' => 'public', 'POST /login/cancel' => 'public',
@@ -391,7 +392,7 @@ return [
                 $log .= '<tr><td>' . h($a['ts']) . '</td><td>' . h($a['username']) . '</td><td>' . h($a['ip']) . '</td><td>'
                     . h($a['action']) . '</td><td><code>' . h($a['detail']) . '</code></td><td>' . badge((bool)$a['ok'], 'ok', 'errore') . '</td></tr>';
             }
-            page('Utenti pannello', (mfa_on() ? '' : MFA_OFF_NOTE) . '
+            page('Sistema', sys_tabs('users') . (mfa_on() ? '' : MFA_OFF_NOTE) . '
 <section class="card"><h2>Utenti</h2>
 <table><tr><th>Utente</th><th>Creato</th><th>Ultimo accesso</th><th>Cambio password</th><th>App MFA</th><th>Diritti</th><th></th></tr>' . $rows . '</table></section>
 <div class="grid2">
@@ -557,7 +558,7 @@ document.getElementById("copy").addEventListener("click", function () {
 <label>Nome <input name="name" maxlength="40" required value="' . h($d['name']) . '"></label>
 <label>Descrizione <input name="description" maxlength="200" value="' . h($d['description']) . '"></label>
 <div class="perms"><h3>Autorizzazioni</h3>' . perm_fields($d['perms']) . '</div>' . '<button class="btn primary">Crea gruppo</button></form>',
-                ['Utenti pannello' => '/users', 'Nuovo gruppo' => '']);
+                ['Sistema' => '/system', 'Utenti pannello' => '/users', 'Nuovo gruppo' => '']);
         },
         'GET /users/group' => function () {
             $g = group_param(); $id = (int)$g['id'];
@@ -578,7 +579,7 @@ document.getElementById("copy").addEventListener("click", function () {
 <details class="danger-zone"><summary>Elimina gruppo</summary><form method="post" action="/users/group/delete">' . $hidden
                 . '<p>' . ($users ? 'Questi utenti perderanno le autorizzazioni del gruppo: <b>' . h(implode(', ', array_column($users, 'username'))) . '</b>.' : 'Nessun utente fa parte di questo gruppo.') . '</p>'
                 . '<button class="btn danger">Elimina ' . h($g['name']) . '</button></form></details>') . '</section></div>',
-                ['Utenti pannello' => '/users', $g['name'] => '']);
+                ['Sistema' => '/system', 'Utenti pannello' => '/users', $g['name'] => '']);
         },
         'POST /users/group/save' => function () {
             $new = post('id') === '';

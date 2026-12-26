@@ -58,7 +58,7 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 | [![App Docker Compose con stato e porte](Documentazione/immagini/docker.png)](Documentazione/immagini/docker.png) | [![Record di una zona DNS](Documentazione/immagini/dns.png)](Documentazione/immagini/dns.png) |
 | App Compose, container, log e console | Zone, record e DNSSEC |
 
-Ci sono anche un file manager per siti, app Docker e percorsi FTP (qui sotto), l'aggiornamento del pannello da file zip e la gestione degli
+Ci sono anche un file manager con editor di testo per siti, app Docker e percorsi FTP (qui sotto), l'aggiornamento del pannello da file zip e la gestione degli
 utenti con gruppi e autorizzazioni. *Le schermate mostrano dati di esempio.*
 
 ![File manager aperto sulla cartella di un sito](Documentazione/immagini/file.png)
@@ -147,7 +147,7 @@ Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/REA
 
 ## Stato del progetto
 
-Versione attuale: **0.15.3** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+Versione attuale: **0.15.4** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
 antivirus e webmail.
 
 ## Licenza

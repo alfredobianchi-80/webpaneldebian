@@ -81,7 +81,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → **0.15.3**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → **0.15.4**.
 
 ## 6. Decisioni per area
 
@@ -182,6 +182,11 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 ### Docker
 - Console comandi nel pannello, con elenco di comandi ammessi e timeout di 60 secondi.
 - Creazione app: nome e file compose restano nel modulo in caso di errore; pulsante «Svuota valori».
+- **Template delle app** (dalla 0.15.4): tabella `docker_templates` nel database del pannello (`user_version` 4). Identificativo
+  unico con più versioni, numerate da 0. Nuova versione: le precedenti diventano superate; eliminazione: la più alta rimasta torna
+  in uso. Il numero di versione non si modifica; «superato» si può cambiare a mano. «Clona» chiede un nuovo identificativo.
+  - In «Nuova app» il template riempie solo il campo del file compose; il controllo del contenuto resta alla creazione dell'app.
+  - Nessun legame tra template e app create. Solo amministratori (`docker.manage`): il file può contenere password.
 
 ### File manager (dalla 0.10.0)
 - Voce «File» del menu, più i collegamenti nella scheda del sito e dell'app. Si parte sempre da un **elemento**: sito
@@ -209,7 +214,16 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   aprono**: esporrebbero `db-credentials.txt` e le cartelle di altri siti.
 - Nei percorsi FTP si opera come root con i soli privilegi sui file, perché i file hanno proprietari diversi. File nuovi
   640/750 come quelli caricati via FTP, con il proprietario della cartella; gli account conservano l'accesso con le ACL.
-- Da valutare in seguito: modifica dei file di testo, permessi, volumi Docker con nome.
+- **Decompressione** (dalla 0.15.4) di archivi già sul server: elenco dei tipi in `archive_format` (`lib/files-box.sh`) e
+  `FM_ARCHIVES` (pannello), da tenere uguali. Destinazione: cartella corrente o sottocartella, creata se manca. Rifiutati
+  collegamenti (anche hard link), file speciali, percorsi assoluti o con `..`. Esclusi 7z e rar (servirebbero altri programmi).
+- **Editor dei file di testo** (dalla 0.15.4): CodeMirror 5 incluso in `panel/public/assets/codemirror` (MIT, un solo file, nessun
+  CDN, compatibile con la Content-Security-Policy). Scartati CodeMirror 6 (richiede un bundler) e Monaco (diversi MB).
+  - Testo = senza byte NUL, fino a `FILES_MAX_EDIT_MB` (2 MB). Codifica e fine riga conservati.
+  - Il salvataggio riscrive il contenuto senza sostituire il file: restano proprietario, permessi, ACL e bind mount dei container.
+  - Impronta SHA-256 del file aperto: se sul server è cambiato, si chiede prima di sovrascrivere.
+  - «Salva» chiude la finestra; Ctrl+S salva e la lascia aperta. Permessi: `files.download` per aprire, `files.manage` per salvare.
+- Da valutare in seguito: permessi, volumi Docker con nome.
 
 ### Pannello: voce Sistema
 - **Aggiorna pannello**: rilancia `install-panel.sh` dalla cartella di origine registrata. La cartella
@@ -224,7 +238,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Moduli mancanti** di tutti i siti, con i siti che li richiedono; pulsante «Attiva» per i moduli già
   installati; installazione di pacchetti limitata a `phpX.Y-...` e `libapache2-mod-...`.
 - **Schede** (dalla 0.15.3): Dashboard (database di sistema, moduli mancanti), Apache (moduli, parametri PHP), Aggiornamenti
-  (pannello, file zip, ultima operazione). Una nuova sezione va nella scheda adatta (`SYS_TABS`).
+  (pannello, file zip, ultima operazione), Utenti pannello (dalla 0.15.4; la pagina resta `/users`, nel modulo `users`). Una nuova sezione va nella scheda adatta (`SYS_TABS`).
 - **Moduli Apache**: si attivano e disattivano, tranne quelli necessari al server (`APACHE_REQUIRED`), quelli incompatibili con
   PHP-FPM (mod_php, altri mpm) e quelli usati da un sito. Se la configurazione non è valida o Apache non riparte, si torna
   da soli ai moduli di prima. `02-web-stack.sh` non riattiva `expires` e `remoteip` se disattivati a mano.
@@ -334,6 +348,7 @@ caricamento dei file è attivo solo dalla 0.9.0.
 
 ## 10. Non ancora incluso
 
+- Backups e Schedulazione: voci di menu presenti dalla 0.15.4 con solo un avviso (moduli `backups` e `schedules`)
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
 
@@ -367,3 +382,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.15.1 | FTP temporanei: proroga solo quando mancano meno di 2 giorni alla scadenza; nella scheda dell'account FTP è indicato se la scadenza è stata prorogata. Utenti pannello: campo «Il tuo codice MFA per autorizzazione modifica» |
 | 0.15.2 | FTP temporanei: chi ha creato un account scaduto può prorogarlo solo entro 3 giorni dalla scadenza; dopo lo riattiva solo un amministratore con una nuova scadenza |
 | 0.15.3 | Scheda del sito: creazione dell'utente FTP se manca, `.htaccess` attivabili per sito, moduli Apache necessari rilevati e verificati; corretto `php-mysql` segnalato come mancante anche se installato (e gli altri nomi di pacchetto). Nuovo sito: utente FTP proposto `host.dominio`. Sistema diviso in schede (Dashboard, Apache, Aggiornamenti), con moduli Apache da attivare o disattivare e parametri PHP. Sicurezza: con `WEB_ALLOWOVERRIDE="All"` un sito poteva ancora arrivare al processo del pannello, corretto |
+| 0.15.4 | «Utenti pannello» è una scheda di Sistema; nuove voci Backups e Schedulazione (segnaposto). File: «Decomprimi» per gli archivi già sul server e «Apri» per vedere e modificare i file di testo, con sintassi colorata e finestra disancorabile. Docker: template delle app con versioni, categorie e filtri |
