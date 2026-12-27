@@ -3,11 +3,12 @@
 </p>
 
 Script Bash che configurano un server **Debian 12 o 13** e un **pannello web** in italiano per gestirlo: siti, database,
-posta, FTP, Docker e DNS. Si installano solo i servizi che servono. Il pannello usa gli
+posta, FTP, Docker, DNS e backup. Si installano solo i servizi che servono. Il pannello usa gli
 stessi script disponibili da terminale.
 
 **[Installazione](#installazione)** ·
 **[Il pannello](#il-pannello)** ·
+**[Backup](#backup)** ·
 **[Servizi](#servizi)** ·
 **[Come funziona](#come-funziona)** ·
 **[Sicurezza](#sicurezza)** ·
@@ -57,11 +58,31 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 | **Docker** | **DNS** |
 | [![App Docker Compose con stato e porte](Documentazione/immagini/docker.png)](Documentazione/immagini/docker.png) | [![Record di una zona DNS](Documentazione/immagini/dns.png)](Documentazione/immagini/dns.png) |
 | App Compose, container, log e console | Zone, record e DNSSEC |
+| **Template Docker** | **Sistema** |
+| [![Elenco dei template con versione, categoria e stato](Documentazione/immagini/docker-template.png)](Documentazione/immagini/docker-template.png) | [![Scheda Apache di Sistema con i moduli da attivare o disattivare](Documentazione/immagini/sistema.png)](Documentazione/immagini/sistema.png) |
+| File compose pronti da cui creare un'app, con versioni e categorie | Moduli Apache, parametri PHP, aggiornamenti e utenti del pannello |
+| **File** | **Editor** |
+| [![File manager aperto sulla cartella di un sito](Documentazione/immagini/file.png)](Documentazione/immagini/file.png) | [![File PHP aperto nell'editor con la sintassi colorata](Documentazione/immagini/editor.png)](Documentazione/immagini/editor.png) |
+| File di siti, app Docker e percorsi FTP: carica, scarica, sposta, decomprimi | Modifica dei file di testo dal browser, con sintassi colorata |
 
-Ci sono anche un file manager con editor di testo per siti, app Docker e percorsi FTP (qui sotto), l'aggiornamento del pannello da file zip e la gestione degli
-utenti con gruppi e autorizzazioni. *Le schermate mostrano dati di esempio.*
+La scheda di ogni sito riunisce versione PHP, HTTPS, moduli necessari, `.htaccess`, account FTP, database, log e backup.
+Gli utenti del pannello hanno gruppi e autorizzazioni, e il pannello si aggiorna da un file zip.
+*Le schermate mostrano dati di esempio.*
 
-![File manager aperto sulla cartella di un sito](Documentazione/immagini/file.png)
+## Backup
+
+Si fanno copie di siti, database, app Docker (volumi compresi) e zone DNS. Ogni elemento può avere più backup, ognuno con
+orario, destinazione e numero di copie da conservare.
+
+![Backup impostati, con pianificazione, ultimo esito e destinazione](Documentazione/immagini/backup.png)
+
+- **Quando**: ogni giorno a un'ora, ogni X ore oppure a mano con «Esegui ora».
+- **Dove**: cartella locale, per esempio su un secondo disco, oppure server FTPS o FTP.
+- **Come**: archivio compresso o file singoli; le copie più vecchie si eliminano da sole, solo dopo un backup riuscito.
+- **Esito**: registro con durata, dimensione e messaggi; se un backup non riesce, l'avviso compare nella pagina Stato.
+
+Posta, certificati e configurazione del server non sono compresi. Il ripristino si fa da terminale, seguendo
+[i passi per ogni tipo di elemento](source/README.md#ripristinare-una-copia).
 
 ## Servizi
 
@@ -97,13 +118,14 @@ flowchart TB
     B["Browser<br>da un IP ammesso"] -->|"HTTPS, porta 8085"| P["Pannello PHP<br>utente «panel», senza privilegi"]
     P -->|"sudo, un solo comando"| H["server-panel-helper<br>controlla azione e argomenti"]
     T["Terminale<br>amministratore via SSH"] --> S
-    H --> S["Script di gestione<br>add-site, mail-admin, ftp-admin..."]
+    H --> S["Script di gestione<br>add-site, mail-admin, backup-admin..."]
     S --> W["Siti web<br>Apache, PHP-FPM"]
     S --> D["Database<br>MariaDB"]
     S --> M["Posta<br>Postfix, Dovecot"]
     S --> F["FTP<br>Pure-FTPd"]
     S --> K["App<br>Docker Compose"]
     S --> N["DNS<br>PowerDNS"]
+    S --> C["Backup<br>cartella locale, FTPS, FTP"]
 ```
 
 ```text
@@ -139,18 +161,16 @@ webpaneldebian/
 |-----------|-----------|
 | [Documentazione tecnica](source/README.md) | tutti gli script, le opzioni e il pannello nel dettaglio |
 | [Modello di configurazione](source/config/server.conf.example) | ogni impostazione con la sua spiegazione |
+| [Backup e ripristino](source/README.md#backup) | destinazioni, formati, copie da conservare e passi per il ripristino |
 | [Presentazione del pannello](Documentazione/Presentazione-pannello-di-controllo.docx) | guida illustrata all'uso, in Word |
 | [Gitea su Docker](Documentazione/Guida-Gitea-Docker.docx) · [OpenProject su Docker](Documentazione/Guida-OpenProject-Docker.docx) | due app installate passo per passo, in Word |
 | [Decisioni di progetto](DECISIONI.MD) | perché le cose sono fatte così |
-
-Siti, database, app Docker e zone DNS hanno backup pianificati verso cartelle locali, FTP o FTPS: vedi [Backup](source/README.md#backup).
-
 Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/README.md#aggiungere-una-funzione).
 
 ## Stato del progetto
 
 Versione attuale: **0.15.6** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
-antivirus e webmail.
+antivirus, webmail e ripristino dei backup dal pannello; la voce «Schedulazione» del menu è un segnaposto.
 
 ## Licenza
 
