@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 24/12/2026 - pannello versione **0.15.2**
+Ultimo aggiornamento: 27/12/2026 - pannello versione **0.15.6**
 
 ---
 
@@ -36,6 +36,8 @@ Sul server:
 | `/etc/server-setup/panel-mfa.key` | chiave che cifra le chiavi delle app di autenticazione: creata una volta, mai sovrascritta |
 | `/etc/server-setup/install-state` | servizi scelti in `install.sh`: `todo` (da completare) o `ok` |
 | `/etc/server-setup/panel-source` | cartella da cui aggiornare il pannello |
+| `/var/lib/server-backup` | impostazioni, credenziali delle destinazioni e registro dei backup (SQLite, solo root) |
+| `/var/backups/pannello` | destinazione locale predefinita dei backup |
 | `/root/.server-setup-secrets` | password generate (mai mostrate a video) |
 | `/var/log/server-panel/job.log` | registro delle operazioni lunghe (aggiornamento, pacchetti) |
 
@@ -57,6 +59,7 @@ Sul server:
 | `docker-admin.sh` | container, app Compose, console comandi |
 | `dns-admin.sh` | zone e record |
 | `file-admin.sh` | file di siti, app Docker e percorsi FTP (file manager), in ambiente isolato |
+| `backup-admin.sh` | backup di siti, database, app Docker e zone DNS: destinazioni, pianificazione, coda, registro |
 | `panel-admin.sh` | utenti del pannello: autenticazione a due fattori, elenco dei diritti, nomina di un amministratore |
 | `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
 
@@ -81,7 +84,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → **0.15.5**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → **0.15.6** (indicata dall'utente).
 
 ## 6. Decisioni per area
 
@@ -299,6 +302,23 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   (zip e «Aggiorna pannello»), `install-panel.sh` lanciato a mano da una vecchia cartella no.
 - L'helper non sa quale utente del pannello ha chiesto il comando: il controllo dei diritti è solo nel pannello.
 
+### Backup (dalla 0.15.6)
+- Piano approvato dall'utente: `piano-backup.md`. Fuori da questa versione: ripristino dal pannello (istruzioni provate nel README),
+  posta, certificati, configurazione del server, invio di email in caso di errore.
+- `backup-admin.sh` + `lib/backup.sh`; dati in `/var/lib/server-backup/backup.sqlite` (tabelle `dests`, `jobs`, `elements`, `runs`), separati dal
+  database del pannello perché contengono le credenziali: il pannello non le legge mai. Pacchetti nuovi: `lftp`, `sqlite3`.
+- `server-backup.timer` avvia ogni minuto il servizio, che accoda i backup scaduti e li esegue uno alla volta. Un orario saltato si recupera una volta.
+- Con «ogni X ore» gli orari partono dall'ora indicata ogni giorno se X divide 24, altrimenti da un'origine fissa.
+- Docker: volumi compresi e app fermata durante la copia, entrambi modificabili. I container fermati sono scritti in
+  `/var/lib/server-backup/stopped`: se il backup si interrompe (anche per un riavvio) il servizio li riavvia.
+- Lettura dei dati in un ambiente isolato (`bwrap`) in sola lettura. Copia con nome `.part`, rinominata solo alla fine.
+- Copie da conservare: 7 predefinite, 0 = tutte. Si eliminano solo le copie del registro, mai per nome o data.
+- FTPS: certificato non riconosciuto accettato solo per impronta SHA-1. Cambiando server la password va riscritta.
+- Cartelle locali solo dentro `/var/backups/pannello` e `BACKUP_LOCAL_ROOTS`; viene ricordato il disco, se manca il backup fallisce.
+- Backup e aggiornamento del pannello non si sovrappongono (controllo in `job-start` dell'helper, in `install-panel.sh` e nel servizio).
+- Autorizzazione `backups.manage` non assegnabile: decide che cosa root copia e dove. Solo amministratori.
+- `date -d "GIORNO 12:00 +1 day"` legge `+1` come fuso orario: per i giorni usare i secondi.
+
 ### Pannello: regole per il codice (dalla 0.11.3)
 - Ogni nuova pagina o azione va dichiarata in `access`; i moduli scritti a mano si racchiudono in `only('/azione', ...)`.
 - `open_basedir` vieta al pannello di vedere `/usr/bin` e `/dev`: non controllare i programmi con `is_executable()` e in
@@ -351,7 +371,8 @@ caricamento dei file è attivo solo dalla 0.9.0.
 
 ## 10. Non ancora incluso
 
-- Backups e Schedulazione: voci di menu presenti dalla 0.15.4 con solo un avviso (moduli `backups` e `schedules`)
+- Backup: ripristino dal pannello, posta, certificati, configurazione del server, avvisi via email
+- Schedulazione: voce di menu presente dalla 0.15.4 con solo un avviso (modulo `schedules`)
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
 
@@ -387,3 +408,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.15.3 | Scheda del sito: creazione dell'utente FTP se manca, `.htaccess` attivabili per sito, moduli Apache necessari rilevati e verificati; corretto `php-mysql` segnalato come mancante anche se installato (e gli altri nomi di pacchetto). Nuovo sito: utente FTP proposto `host.dominio`. Sistema diviso in schede (Dashboard, Apache, Aggiornamenti), con moduli Apache da attivare o disattivare e parametri PHP. Sicurezza: con `WEB_ALLOWOVERRIDE="All"` un sito poteva ancora arrivare al processo del pannello, corretto |
 | 0.15.4 | «Utenti pannello» è una scheda di Sistema; nuove voci Backups e Schedulazione (segnaposto). File: «Decomprimi» per gli archivi già sul server e «Apri» per vedere e modificare i file di testo, con sintassi colorata e finestra disancorabile. Docker: template delle app con versioni, categorie e filtri |
 | 0.15.5 | Pagina Docker divisa nelle schede Docker e Template. Nuova app: scegliendo di scrivere il file a mano il campo del file compose torna al valore iniziale. File: il clic sul nome apre il file invece di scaricarlo |
+| 0.15.6 | Backup di siti, database, app Docker e zone DNS: pianificazione, destinazioni locali, FTP e FTPS, archivio o file singoli, copie da conservare, registro nella pagina Backups, riquadro nella scheda di ogni elemento, avviso in Stato. Nuovi `backup-admin.sh`, `lib/backup.sh`, servizio e timer `server-backup`. DNS: corretto `zone-export`, che toglieva `$ORIGIN` e dava un file non ricaricabile |

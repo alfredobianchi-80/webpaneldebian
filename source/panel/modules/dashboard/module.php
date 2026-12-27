@@ -77,7 +77,9 @@ return [
             $info = server_info();
             $mailDomains = ($info['mail'] ?? 'no') === 'yes' ? count(helper_rows(['mail-domain-list'])) : '-';
             $manage = can('*') ? 'gestisci' : 'vedi';
-            page('Stato del server', '
+            $bk = can_route('GET /backups') ? bk_status()['failed'] : 0;
+            page('Stato del server', ($bk > 0 ? '<div class="flash error"><strong>Backup attivi con l\'ultima esecuzione non riuscita: ' . $bk . '.</strong> '
+                . '<a href="/backups/jobs?f_esito=fail,aborted">Vedi quali</a></div>' : '') . '
 <div class="tiles">
 <div class="tile"><span>Carico</span><b>' . h(number_format($load[0], 2)) . '</b><small>' . h(number_format($load[1], 2) . ' / ' . number_format($load[2], 2)) . '</small></div>
 <div class="tile"><span>Memoria</span><b>' . $memUsed . '%</b>' . usage_bar($memUsed) . '</div>

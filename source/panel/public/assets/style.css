@@ -207,3 +207,8 @@ th[aria-sort=descending] .fm-sort::after { content: " \25BC"; }
 .fm-ed-box .cm-comment { color: #6b7280; }
 .fm-unpack-sub[hidden] { display: none; }
 label.check input[type=radio] { width: auto; margin: 0; }
+/* Backup */
+[hidden] { display: none !important; }
+.badge.err { background: var(--errbg); color: var(--err); }
+.bk-new { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.bk-new label { margin: 0; min-width: 320px; }

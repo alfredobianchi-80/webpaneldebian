@@ -266,6 +266,8 @@ case "$action" in
       *) fail "operazione non ammessa: ${1:-}" ;;
     esac
     systemctl is-active --quiet server-panel-job && fail "un'altra operazione è ancora in corso"
+    # L'aggiornamento sostituisce gli script e può riavviare MariaDB: non durante un backup
+    if bash "$SETUP_DIR/backup-admin.sh" busy; then fail "è in corso un backup: riprova quando è finito (pagina Backups)"; fi
     systemctl reset-failed server-panel-job 2>/dev/null || true
     install -d -m 750 "$JOB_DIR"
     printf '%s\t%s\t%s\n' "$1" "$(date +%s)" "${*:2}" >"$JOB_DIR/job.info"
@@ -387,6 +389,37 @@ case "$action" in
     mapfile -d '' -t args < <(base64 -d <<<"$line")
     exec bash "$SETUP_DIR/file-admin.sh" "$1" "$2" "${args[@]}" ;;
 
+  # ------------------------------------------------------------- backup ----
+  backup)
+    # Sottocomandi di backup-admin.sh; i dati dei moduli (anche le password) arrivano da stdin
+    sub="${1:-}"; shift || true
+    RE_ID='^[1-9][0-9]{0,9}$'
+    chk_element() {
+      case "$1" in
+        site|dns) chk "$RE_DOMAIN" "$2" elemento ;;
+        db)       chk '^[a-z0-9_]{1,64}$' "$2" elemento ;;
+        docker)   chk '^[a-z0-9][a-z0-9_-]{0,31}$' "$2" elemento ;;
+        *) fail "tipo di elemento non ammesso: $1" ;;
+      esac
+    }
+    case "$sub" in
+      dest-list)      [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      job-list)       [[ $# -eq 0 || $# -eq 2 ]] || fail "argomenti errati"; [[ $# -eq 0 ]] || chk_element "$1" "$2"; set -- --tsv "$@" ;;
+      run-list)       [[ $# -eq 1 || $# -eq 3 ]] || fail "argomenti errati"; chk '^[0-9]{1,5}$' "$1" limite
+                      [[ $# -eq 1 ]] || chk_element "$2" "$3"; set -- --tsv --limit "$@" ;;
+      status)         [[ $# -eq 0 ]] || fail "argomenti errati" ;;
+      dest-save|job-save)
+                      [[ $# -eq 1 || $# -eq 2 ]] || fail "argomenti errati"; chk '^[A-Za-z0-9._-]{1,64}$' "$1" "utente del pannello"
+                      if [[ $# -eq 2 ]]; then chk "$RE_ID" "$2" id; set -- "$2" --by "$1"; else set -- --by "$1"; fi ;;
+      dest-test|dest-del|job-enable|job-disable|job-run|run-show)
+                      [[ $# -eq 1 ]] || fail "argomenti errati"; chk "$RE_ID" "$1" id ;;
+      dest-trust)     [[ $# -eq 2 ]] || fail "argomenti errati"; chk "$RE_ID" "$1" id; chk '^([0-9A-F]{2}:){19}[0-9A-F]{2}$' "$2" impronta ;;
+      job-del)        [[ $# -eq 1 || ( $# -eq 2 && "$2" == --copies ) ]] || fail "argomenti errati"; chk "$RE_ID" "$1" id ;;
+      element)        [[ $# -eq 2 || ( $# -eq 3 && "$3" =~ ^(on|off)$ ) ]] || fail "argomenti errati"; chk_element "$1" "$2" ;;
+      *) fail "comando backup non ammesso: $sub" ;;
+    esac
+    exec bash "$SETUP_DIR/backup-admin.sh" "$sub" "$@" ;;
+
   # ------------------------------------------------------------- servizi ----
   service)
     # service <start|stop|restart|reload> <servizio>: solo i servizi mostrati nella pagina Stato
@@ -456,6 +489,7 @@ case "$action" in
     echo "dns_ns=${DNS_NS:-}"
     echo "dns_ip=${DNS_DEFAULT_IP:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')}"
     echo "dns_secondary=${DNS_SECONDARY_IPS:-}"
+    echo "backup_roots=/var/backups/pannello ${BACKUP_LOCAL_ROOTS:-}"
     echo "pma_alias=${PHPMYADMIN_ALIAS:-/phpmyadmin}"
     echo "files_max_upload_mb=${FILES_MAX_UPLOAD_MB:-1024}"
     echo "files_max_zip_mb=${FILES_MAX_ZIP_MB:-2048}"

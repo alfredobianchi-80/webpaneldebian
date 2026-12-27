@@ -253,7 +253,7 @@ return [
 <input type="hidden" name="name" value="' . h($name) . '">
 <label class="check"><input type="checkbox" name="data" value="1"> Elimina anche volumi e cartella con i dati</label>
 <p class="muted">Senza questa scelta i container vengono eliminati, mentre volumi e cartella restano (la cartella viene spostata in <code>.eliminate</code>).</p>
-<button class="btn danger">Elimina</button></form></details></section></div>' : '') . '
+<button class="btn danger">Elimina</button></form></details></section></div>' : '') . bk_card('docker', $name) . '
 <section class="card"><h2>Log <small>(ultime 200 righe)</small></h2>
 <pre class="log">' . h(trim($logs['ok'] ? $logs['out'] : $logs['err']) ?: '(nessuna riga)') . '</pre></section>',
                 ['Docker' => '/docker', $name => '']);

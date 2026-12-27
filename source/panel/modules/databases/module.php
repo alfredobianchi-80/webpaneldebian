@@ -195,7 +195,7 @@ return [
                 . ($d['site'] !== '' ? '<p class="flash warn">È il database del sito ' . h($d['site']) . ': il sito potrebbe smettere di funzionare.</p>' : '')
                 . '<form method="post" action="/db/del" data-confirm="Eliminare il database ' . h($name) . ' con tutti i dati?" data-busy>' . csrf_field()
                 . '<input type="hidden" name="name" value="' . h($name) . '"><button class="btn danger">Elimina ' . h($name) . '</button></form></details>
-</section>') . '</div>', ['Database' => '/db', $name => '']);
+</section>') . '</div>' . bk_card('db', $name), ['Database' => '/db', $name => '']);
         },
 
         'POST /db/del' => function () {

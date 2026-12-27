@@ -466,7 +466,7 @@ va scaricata solo se serve (per esempio per usare il certificato su un altro ser
 <label class="check"><input type="checkbox" name="db" value="1"> Elimina anche il database</label>
 <button class="btn danger">Elimina</button></form></details>
 </section>') . '</div>
-' . $ftpBox . $htaBox . '
+' . $ftpBox . $htaBox . bk_card('site', $fqdn) . '
 <section class="card" id="modules"><h2>Moduli necessari al sito</h2>
 <p class="muted">I moduli Apache necessari alla configurazione del sito' . ($hta ? ' e al suo <code>.htaccess</code>' : '') . ' sono rilevati da soli. Se il sito ne usa altri, indicali qui sotto
 (separati da spazio o virgola): vanno bene i nomi dei moduli (<code>mysqli</code>) e dei pacchetti (<code>php-mysql</code>).

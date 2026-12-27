@@ -143,11 +143,13 @@ webpaneldebian/
 | [Gitea su Docker](Documentazione/Guida-Gitea-Docker.docx) · [OpenProject su Docker](Documentazione/Guida-OpenProject-Docker.docx) | due app installate passo per passo, in Word |
 | [Decisioni di progetto](DECISIONI.MD) | perché le cose sono fatte così |
 
+Siti, database, app Docker e zone DNS hanno backup pianificati verso cartelle locali, FTP o FTPS: vedi [Backup](source/README.md#backup).
+
 Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/README.md#aggiungere-una-funzione).
 
 ## Stato del progetto
 
-Versione attuale: **0.15.5** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+Versione attuale: **0.15.6** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
 antivirus e webmail.
 
 ## Licenza

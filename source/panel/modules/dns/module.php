@@ -144,7 +144,7 @@ return [
 <form method="post" action="/dns/del" data-confirm="Eliminare la zona ' . h($z) . ' con tutti i record?" data-busy>' . csrf_field()
                 . '<input type="hidden" name="z" value="' . h($z) . '"><p class="muted">Il dominio smetterà di risolvere finché punta a questo server.</p>'
                 . '<button class="btn danger">Elimina ' . h($z) . '</button></form></details>') . '
-</section></div>', ['DNS' => '/dns', $z => '']);
+</section></div>' . bk_card('dns', $z), ['DNS' => '/dns', $z => '']);
         },
 
         'POST /dns/record-add' => function () {

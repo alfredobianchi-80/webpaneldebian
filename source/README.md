@@ -32,6 +32,7 @@ linux-server-setup/
 ├── docker-admin.sh           gestisce container e app Docker Compose
 ├── dns-admin.sh              gestisce zone e record DNS
 ├── file-admin.sh             file di siti, app Docker e percorsi FTP (file manager del pannello)
+├── backup-admin.sh           backup di siti, database, app Docker e zone DNS
 ├── panel-admin.sh            azzera l'app di autenticazione degli utenti del pannello
 ├── panel/                    pannello web (installato da 02-web-stack.sh)
 ├── config/server.conf.example
@@ -39,6 +40,7 @@ linux-server-setup/
     ├── common.sh             funzioni comuni (log, apt, backup, password)
     ├── web.sh                funzioni Apache / PHP / Let's Encrypt
     ├── mail.sh               funzioni DKIM e record DNS della posta
+    ├── backup.sh             funzioni dei backup (pianificazione, copie, destinazioni)
     └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
 ```
 
@@ -558,7 +560,8 @@ Funzioni:
 | FTP | elenco con filtri (utente, tipo, sito, accesso, scadenza, SFTP, stato); account per sito (6 tipi di accesso) e account liberi con più percorsi in sola lettura o lettura e modifica; scadenza con eliminazione automatica, riattivazione, permessi modificabili, chiave SFTP, password, attiva/disattiva anche dall'elenco (la disattivazione manuale non scade e non elimina), elimina; dati di connessione |
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, apertura e modifica dei file di testo, download (più elementi o cartelle in zip), decompressione degli archivi, caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
-| Backups, Schedulazione | non ancora disponibili: le pagine sono solo un segnaposto |
+| Backups | registro delle esecuzioni con filtri, backup impostati, destinazioni (cartella locale, FTP, FTPS); i backup si creano anche dalla scheda di ogni sito, database, app Docker e zona. Vedi «Backup» |
+| Schedulazione | non ancora disponibile: la pagina è solo un segnaposto |
 | Sistema | quattro schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, parametri PHP per versione. **Utenti pannello**: utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
@@ -567,7 +570,7 @@ Come è fatto:
 - Gira con l'utente `panel` in un proprio servizio PHP-FPM (`server-panel`), separato da quello dei siti.
 - Non ha privilegi propri: ogni modifica passa da `/usr/local/sbin/server-panel-helper`, l'unico comando che
   l'utente `panel` può eseguire con sudo. L'helper controlla azione e argomenti e chiama gli stessi script
-  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`, `file-admin.sh`) dalla copia in `/opt/server-setup`.
+  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`, `file-admin.sh`, `backup-admin.sh`) dalla copia in `/opt/server-setup`.
   Se modifichi `config/server.conf`, rilancia `panel/install-panel.sh` per aggiornare quella copia.
 - La sezione FTP compare solo se `04-ftp-server.sh` è stato eseguito (lo script aggiorna anche il pannello),
   la sezione Posta solo dopo `03-mail-server.sh`, la sezione Docker solo dopo `05-docker.sh`,
@@ -714,7 +717,88 @@ si nascondono da soli a chi non può usarli; un modulo scritto a mano va racchiu
 Il menu si aggiorna da solo. Se il modulo deve eseguire comandi come root, aggiungi la nuova azione
 in `panel/server-panel-helper`, controllandone gli argomenti, e rilancia `panel/install-panel.sh`.
 
+## Backup
+
+Dal pannello, nella scheda di un sito, database, app Docker o zona DNS (riquadro «Backup»), oppure dalla pagina *Backups*.
+Ogni elemento può avere più backup, ognuno con orario, destinazione e formato propri. Solo gli amministratori li gestiscono.
+
+| Elemento | Cosa si copia |
+|----------|---------------|
+| Sito | la cartella `httpdocs`; a scelta i log. Il database del sito ha un backup a parte |
+| Database | tabelle, viste, procedure, trigger ed eventi, senza fermare nulla. Utenti e password MariaDB non sono compresi |
+| App Docker | la cartella dell'app e i volumi con nome; l'app viene fermata durante la copia e riparte prima dell'invio. Entrambe le cose si possono togliere |
+| Zona DNS | il file della zona in formato BIND; a scelta le chiavi DNSSEC |
+
+Non sono compresi posta, certificati e configurazione del server.
+
+- **Periodicità**: manuale, ogni X ore (da 1 a 168) o ogni giorno a un'ora, secondo l'ora del server. I backup si eseguono uno alla volta.
+  Se il server era spento all'orario previsto, il backup parte una volta sola alla riaccensione.
+- **Formato**: archivio `.tar.gz` (`.sql.gz` per i database) con data e ora nel nome, oppure file singoli in una sottocartella con data e ora.
+  Via FTP i file singoli perdono proprietario e permessi, non comprendono i collegamenti simbolici e sono lenti se numerosi: meglio l'archivio.
+- **Copie da conservare**: 7 se non cambi il valore, 0 = tutte. Le più vecchie si eliminano solo dopo un backup riuscito, e solo tra quelle
+  del registro: altri file nella stessa cartella non vengono toccati.
+- **Destinazioni locali**: `/var/backups/pannello` e le cartelle elencate in `BACKUP_LOCAL_ROOTS` (`config/server.conf`), per esempio un secondo
+  disco. Se quel disco non è montato il backup fallisce invece di riempire il disco principale. Dopo aver cambiato `server.conf` aggiorna il pannello.
+- **Destinazioni FTPS**: un certificato autofirmato va accettato una volta, confrontando l'impronta SHA-1; se poi cambia i backup si fermano.
+  Con «FTP senza cifratura» password e dati viaggiano in chiaro.
+- Per l'invio via FTP la copia si prepara prima in `/var/lib/server-backup`: serve lo spazio libero per una copia.
+- `BACKUP_MIN_FREE_MB` (1024) è lo spazio da lasciare sempre libero, `BACKUP_MAX_HOURS` (6) la durata massima di un backup.
+- Una copia sullo stesso disco non protegge dal guasto del disco: per i dati importanti usa anche una destinazione esterna.
+- Se un backup attivo non riesce, l'avviso compare in *Stato* e in *Backups*. Non vengono inviate email.
+- Durante un backup non si può aggiornare il pannello, e durante un aggiornamento i backup aspettano.
+
+Impostazioni e registro sono in `/var/lib/server-backup` (solo root), comprese le password delle destinazioni, che servono in chiaro per
+collegarsi. Il servizio è `server-backup`, avviato ogni minuto dal suo timer. Da riga di comando: `sudo /opt/server-setup/backup-admin.sh`.
+
+### Ripristinare una copia
+
+Il ripristino si fa a mano, come root. Il percorso della copia è in *Backups* → «Dettagli»; se è su un server FTP scaricala prima sul server.
+Prova su un elemento nuovo, o tieni da parte i dati attuali, prima di sostituirli.
+
+**Sito** (la cartella è in *Siti web* → scheda del sito, riga «Cartella»):
+
+```bash
+cd /home/web/esempio.it/www
+mv httpdocs httpdocs.vecchia
+tar -xzpf /percorso/sito_www.esempio.it_DATA.tar.gz httpdocs
+```
+
+Il sito deve già esistere sul server; se lo hai ricreato, o se la copia è in file singoli arrivati via FTP, sistema il proprietario con l'utente
+indicato nella scheda: `chown -R UTENTE:UTENTE httpdocs`. Controlla poi il sito ed elimina `httpdocs.vecchia`.
+
+**Database** (sostituisce le tabelle con lo stesso nome; per provarla usa un database nuovo creato dal pannello):
+
+```bash
+zcat /percorso/database_nome_DATA.sql.gz | mariadb nome
+```
+
+**App Docker**: l'archivio contiene la cartella dell'app e `volumes/<volume>` per ogni volume con nome.
+
+```bash
+mkdir /root/ripristino && cd /root/ripristino
+tar -xzpf /percorso/docker_app_DATA.tar.gz --numeric-owner
+bash /opt/server-setup/docker-admin.sh app-stop app        # solo se l'app esiste ancora
+mkdir -p /opt/docker-apps/app && cp -a app/. /opt/docker-apps/app/
+# per ogni volume (se non esiste più, prima crealo con le etichette di Compose):
+docker volume create app_dati --label com.docker.compose.project=app --label com.docker.compose.volume=dati
+V=$(docker volume inspect -f '{{.Mountpoint}}' app_dati)
+find "$V" -mindepth 1 -delete && cp -a volumes/app_dati/. "$V"/
+bash /opt/server-setup/docker-admin.sh app-up app
+```
+
+**Zona DNS** (la zona non deve esistere: se c'è, eliminala dal pannello):
+
+```bash
+tar -xzf /percorso/dns_esempio.it_DATA.tar.gz
+pdnsutil load-zone esempio.it esempio.it.zone
+```
+
+Con le chiavi DNSSEC nella copia, esegui anche i comandi scritti in `chiavi-dnssec/LEGGIMI.txt`, dalla cartella `chiavi-dnssec`: il record DS
+resta quello di prima. Senza chiavi, riattiva DNSSEC dal pannello e comunica il nuovo record DS al registrar.
+
 ## Non ancora incluso
+
+- Ripristino dei backup dal pannello, backup di posta, certificati e configurazione del server
 
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)

@@ -15,6 +15,8 @@
 #   zone-sync-all [--quiet]              come zone-sync, per tutte le zone
 #   zone-check  <dominio>                controlla la zona
 #   zone-export <dominio>                mostra la zona in formato BIND
+#   zone-keys   <dominio> <cartella>     salva nella cartella le chiavi DNSSEC, con i comandi
+#                                        per ricaricarle (contiene le chiavi private)
 #
 # Record ("nome" relativo alla zona: @ per il dominio stesso, www, _dmarc, *)
 #   record-list <dominio> [--tsv]        id, nome, tipo, TTL, contenuto
@@ -42,7 +44,7 @@ source "$BASE/lib/mail.sh"
 require_root
 load_config
 
-usage() { sed -n '3,36p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,38p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 need() { [[ -n "${1:-}" ]] || usage 1; }
 [[ -f /etc/powerdns/pdns.d/gmysql.conf ]] || die "Server DNS non installato: esegui 06-dns-server.sh"
 
@@ -285,8 +287,35 @@ case "$cmd" in
 
   zone-export)
     ZONE="${1,,}"; need "$ZONE"; valid_zone "$ZONE"; need_zone "$ZONE"
+    # La riga "$ORIGIN ." va conservata: i nomi non finiscono con un punto e senza quella riga,
+    # ricaricando il file, diventerebbero esempio.it.esempio.it
     # shellcheck disable=SC2016
-    pdnsutil list-zone "$ZONE" 2>/dev/null | grep -v '^\$ORIGIN' ;;
+    out="$(pdnsutil list-zone "$ZONE" 2>/dev/null)"
+    # shellcheck disable=SC2016
+    grep -q '^\$ORIGIN' <<<"$out" || echo '$ORIGIN .'
+    echo "$out" ;;
+
+  zone-keys)
+    ZONE="${1,,}"; need "$ZONE"; need "${2:-}"; valid_zone "$ZONE"; need_zone "$ZONE"
+    [[ ! -e "$2" ]] || die "$2 esiste già"
+    (umask 077; mkdir -- "$2")
+    {
+      echo "Chiavi DNSSEC della zona $ZONE. Dopo aver caricato la zona su un altro server:"; echo
+    } >"$2/LEGGIMI.txt"
+    n=0
+    while read -r id flags active published; do
+      [[ -n "$id" ]] || continue
+      # 257 = KSK, 256 = ZSK. pdnsutil crea una sola chiave con le due funzioni (CSK): flag 257
+      t=ksk; [[ $flags == 256 ]] && t=zsk
+      (umask 077; pdnsutil export-zone-key "$ZONE" "$id" >"$2/chiave-$id-$t.private") || die "Esportazione della chiave $id non riuscita"
+      grep -q PrivateKey "$2/chiave-$id-$t.private" || die "Esportazione della chiave $id non riuscita"
+      echo "pdnsutil import-zone-key $ZONE chiave-$id-$t.private $([[ $active == 1 ]] && echo active || echo inactive) $t $([[ $published == 1 ]] && echo published || echo unpublished)" >>"$2/LEGGIMI.txt"
+      n=$((n + 1))
+    done < <(sql "SELECT id, flags, active, published FROM cryptokeys WHERE domain_id=$ZID ORDER BY id")
+    p="$(sql "SELECT content FROM domainmetadata WHERE domain_id=$ZID AND kind='NSEC3PARAM' LIMIT 1")"
+    [[ -z "$p" ]] || echo "pdnsutil set-nsec3 $ZONE '$p'" >>"$2/LEGGIMI.txt"
+    echo "pdnsutil rectify-zone $ZONE" >>"$2/LEGGIMI.txt"
+    ok "Chiavi salvate: $n" ;;
 
   record-list)
     ZONE="${1,,}"; need "$ZONE"; valid_zone "$ZONE"; need_zone "$ZONE"

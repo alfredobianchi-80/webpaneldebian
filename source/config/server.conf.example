@@ -109,6 +109,13 @@ FILES_MAX_EXTRACT_MB="2048"            # massimo per uno zip caricato, una volta
 FILES_MAX_EDIT_MB="2"                  # massimo per aprire un file di testo nell'editor
 FILES_MAX_EXTRACT_FILES="50000"        # numero massimo di elementi in uno zip caricato
 
+# Backup del pannello (backup-admin.sh)
+# Cartelle locali in cui si possono salvare i backup, oltre a /var/backups/pannello,
+# separate da spazio. Es. un secondo disco: "/mnt/backup". Devono esistere ed essere di root.
+BACKUP_LOCAL_ROOTS=""
+BACKUP_MIN_FREE_MB="1024"              # spazio da lasciare sempre libero: se non basta il backup fallisce
+BACKUP_MAX_HOURS="6"                   # durata massima di un singolo backup
+
 # ---------- Script 4: FTPS (Pure-FTPd) ----------------------------------------
 FTP_HOSTNAME="ftp.example.com"         # nome del server FTP (usato per il certificato)
 FTP_DB_NAME="ftpserver"

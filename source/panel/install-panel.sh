@@ -77,8 +77,12 @@ if is_yes "$PANEL_MFA"; then clock_check; fi
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
 # bubblewrap e acl servono al file manager (file-admin.sh); bzip2, xz-utils e zstd ai suoi archivi
-# qrencode crea il codice QR per le app di autenticazione
-apt_install sudo openssl zip unzip bubblewrap acl qrencode gzip bzip2 xz-utils zstd "php$PHP_VER-sqlite3"
+# lftp e sqlite3 servono ai backup (backup-admin.sh); qrencode crea il codice QR per le app di autenticazione
+apt_install sudo openssl zip unzip bubblewrap acl qrencode gzip bzip2 xz-utils zstd lftp sqlite3 "php$PHP_VER-sqlite3"
+# Un backup in corso usa gli script che stanno per essere sostituiti
+if [[ -f "$SETUP_DIR/backup-admin.sh" ]] && bash "$SETUP_DIR/backup-admin.sh" busy; then
+  die "È in corso un backup: rilancia install-panel.sh quando è finito (pagina Backups del pannello)"
+fi
 # Copia stabile degli script usata dal pannello (anche se la cartella originale viene spostata)
 if [[ "$BASE" != "$SETUP_DIR" ]]; then
   install -d -m 700 "$SETUP_DIR"
@@ -239,8 +243,43 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 CONF
+# Backup: ogni minuto accoda quelli scaduti ed esegue la coda, uno alla volta. Se un
+# backup è in corso il timer non ne avvia un altro. Vedi backup-admin.sh
+cat >/etc/systemd/system/server-backup.service <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: backup di siti, database, app Docker e DNS
+After=network-online.target mariadb.service docker.service
+Wants=network-online.target
+# Più «Esegui ora» di seguito non devono bloccare il servizio
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $SETUP_DIR/backup-admin.sh worker
+ExecStopPost=/bin/bash $SETUP_DIR/backup-admin.sh recover
+# La durata massima di ogni backup è BACKUP_MAX_HOURS in server.conf
+TimeoutStartSec=infinity
+TimeoutStopSec=90
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CONF
+cat >/etc/systemd/system/server-backup.timer <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: controllo ogni minuto dei backup pianificati
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+CONF
+install -d -m 700 /var/lib/server-backup /var/backups/pannello
 systemctl daemon-reload
-systemctl enable --now server-panel-files-cleanup.timer >/dev/null 2>&1
+systemctl enable --now server-panel-files-cleanup.timer server-backup.timer >/dev/null 2>&1
 systemctl enable server-panel >/dev/null 2>&1
 systemctl restart server-panel
 systemctl is-active --quiet server-panel || die "Il servizio server-panel non è partito: journalctl -u server-panel"
