@@ -1,27 +1,160 @@
 
+
+# Appunti 26/12/2026
+- Versione di riferimento: 0.15.5
+
+- Passare a versione 0.15.6
+
+analisi per implementazione della seguente funzionalità.
+valuta fattibilità elencando eventuali problematiche; poni le domande su aspetti non chiari, poi preparare piano per l'attività
+
+
+
+	- Sistema di gestione di backup per i seguenti elementi:
+		- Siti web
+			- backup della cartella del sito
+		- Database
+			- backup del database
+		- Docker
+			- backup della cartella dei dati
+		- DNS
+			- backup dei dati della zona
+
+	- Per ogni singolo elemento prevedere una opzione per attivarne il backup
+		- per ogni elemento possono essere schedulati più backup
+			- per ogni backup prevedere le seguenti parametri
+				- Periodicità (manuale, ogni X ore, ogni giorno alle X)
+				- percorso di esecuzione del backup (cartella locale, percorso FTP con credenziali, percorso FTPS con credenziali)
+				- Se creare un achivio compresso o copiare i dati singolarmente
+					- se zippato: data e ora nel nome dell'archivio
+					- se copiati i fle: dentro una sottocartella con data-ora nella destinazione indicata
+				- Ogni backup deve essere salvato in un registro; il registro deve contenere:
+					- entità backup
+					- data/ora esecuzione
+					- dimensione backup
+					- esito
+				- Questo registro backup deve essere visualizzato nella pagina "Backups"
+	- 
+
+
+
+
+
+
+# [FATTO] Appunti 26/12/2026
+- Versione di riferimento: 0.15.4
+
+- [FATTO] Passare a versione 0.15.5
+
+- [FATTO] Docker
+	- [FATTO] Nella pagina aggiungere schede
+		- nella prima con etichetta "Docker":
+			- l'attuale contenuto della pagina docker
+		- nella seconda con etichetta "template":
+			- l'attuale contenuto della pagina "docker/templates"
+		
+	- [FATTO] Nuova app
+		- Quando si seleziona "nessuno: scrivo il file a mano", ripristinare ai valori di defualt il campo "file compose"
+- [FATTO] File
+	- [FATTO] Modificare il comportamento del click sul file in elenco
+		- Eseguire "Apri" al posto di "scarica";
+
+
+# [FATTO] Appunti 26/12/2026
+- Versione di riferimento: 0.15.3 
+
+- [FATTO] Passare a versione 0.15.4
+- [FATTO] Generale
+	- Spostare il menu "Utenti pannello" come scheda della pagina "Sistema"
+- [FATTO] File
+	- [FATTO] Mettere opzione per decomprimere un file compresso selezionato
+		- definire le estenzioni a cui abilitare l'opzione
+		- L'opzione apre una maschera in cui viene chiesto dove sompattare l'archivio:
+			- "nella directory corrente": che scompatta l'archiovio nella cartella corrente;
+			- "nella direcroty indicata":
+				- Permette di specificare il nome di una directory in cui scompattare l'archivio (deve essere una sottodirecrorty)
+				- se la directory non esiste, viene creata
+				- scompatta l'archivio nella directory creata
+	- [FATTO] Permettere la possibilità di aprire i file selezionati
+		- Tipologia di file da gestire: testuali
+		- Aprire in una finestra incorporata nela pagina disancorabile in cui viene mostrato il contenuto del file
+			- se la finestra viene disancorata si apre in una nuova tab del browser
+		- Valutare la possibilità di utilizzare una soluzione che, in base al file, possa colorare la sintassi
+		- Possibilità di modifica e salvataggio del file
+		- tasto salva: Salva il contenuto del file e chiude la finestra
+
+- [FATTO] Voci Menu
+	- [FATTO] Aggiungere al menu la voce "Backups"
+		- Al momento nella pagina mettere la scritta "Funzionalità non ancora implementata"
+		- Funzionalità futura che sarà implementata successivamente
+	- [FATTO] Aggiungere la voce "Schedulazione" nel menu
+		- Al momento nella pagina mettere la scritta "Funzionalità non ancora implementata"
+		- Funzionalità futura che sarà implementata successivamente
+
+- [FATTO] Docker
+	- [FATTO] Valutare come poter implementare dei template di APP
+		- [FATTO] In fase di aggiunta di una nuova APP deve essere possibile selezionare uno di questo template che precarica il campo "file composer".
+			- La creazione totalmente manuale attuale deve rimanere
+		- [FATTO] Deve essere possibile gestire questi template
+			- Schermata di elenco dei template esistenti, con possibilità di filtro e modifica
+				- Tasti funzione:
+					- Nuovo
+					- Modifica (elemento selezionato)
+					- Eliminta (elemento selezionato)
+					- Nuova Versione (elemento selezionato)
+					- Clona (elemento selezionato)
+						- Crea un nuovo template che parte da versione zero
+			- Per ogni template devono essere gestiti i seguenti dati:
+				- identificativo template
+				- versione
+				- descrizione 
+				- "file composer"
+				- categoria
+				- superato (s/n)
+			- Ogni template ha un codice univoco ("identificatico template") che può avere più versioni
+				- Alla creazione di una nuova versione la precedente viene posta "superata"
+				- alla cancellazione di una versione la versione l'ultima versione rimasta viene tolta da "superata"
+			- il campo Categoria è un elenco libero in fase di input dati (deve suggerire i valori già presenti)
+			- Su filtri: deve mostrare l'elenco dei valori presenti
+
+				
+
+
+
+# [FATTO] Appunti 24/12/2026
+- Passare a versione 0.15.3 
+- [FATTO] Sito web
+	- [FATTO] Scheda Sito web
+		- [FATTO] Aggiungere possibilità di creare un utente ftp per il risto, se non già esistente
+		- [FATTO] Permettere di abilitare la gestione dei file '.htaccess'
+		- [FATTO] Aggiungere elenco dei moculi apache necessari, con verifica dei mancanti
+		- [FATTO] BUG: Verificare perchè rileva "php-mysql" come mancante anche se risulta installato sul sistema
+
+	- [FATTO] Creazione nuovo sito web
+		- [FATTO] preimpostare il nome dell'utente ftp uguale al nome del sito (host + dominio)
+
+
+- [FATTO] Pagina "SISTEMA"
+	- [FATTO] Aggiungere suddivisione pagina in schede
+		- [FATTO] scheda "dashboard"
+			- con le sezioni attuali:	
+				- "Database di sistema"
+				- "Siti web: moduli mancanti"
+		- [FATTO] scheda "Apache" 
+			- con le sezioni:
+				- Moduli  (NEW)
+					- Mostrare elenco dei moduli , evidenziando per ognuno lo stato (attivo/disattivo), permettendo di attivarli/disattivarli con tasto
+				- Parametri PHP (NEW)
+		- [FATTO] "Aggiornamenti"
+			- con le sezioni:
+				- "Aggiornamento del pannello";
+				- "Aggiornamento da file zip";
+				- "Ultima operazione"
+
 # Appunti 23/12/2026
 - Versione di riferimento: 0.15.2
 
-- Aggiungere la voce "BACKUPs" nel menu
-	- Al comento nella pagina mettere la scritta "Funzionalità non ancora implementata"
-	- 
-
-- Aggiungere la voce "Schedulazione" nel menu
-	- Al comento nella pagina mettere la scritta "Funzionalità non ancora implementata"
-
-
 - Docker
-	- Pensare a come poter creare e memorizzare dei template
-		- In fase di creazione di una nuova APP deve essere possiibile selezionare uno di questi templati che precaricano il campo "file composer"
-		- deve essere possibile aggiungere, modificare, clonare ed eliminate i template
-		- deve essere possibile esportare ed importare un template
-		- campi da gestire
-			- identificativo template
-			- versione
-			- descrizione 
-			- file composer
-			- categoria
-			- superato (s/n)
 	- Pensare ad una opzione a livello app che permetta di eseguire un backup della cartella dati dell'app
 		- deve essere possibile impostare più backup per singola app
 		- per ogni backup deve essere specificabile
@@ -37,6 +170,7 @@
 			- devono essere filtrati
 			- devono poter essere attivati o disattivati
 			- si può richiamare la scheda per modificare le impostazioni
+
 	- Pensare alla possibilità di clonare una app
 		- deve essere possibile cambiare nome/percorso
 		- sono mantenute le altre impostazioni (file composer e impostazioni backup)
@@ -153,54 +287,54 @@
 
 
 ## 1.1 SITI WEB
-	- Valutare opzione di "clonazione" di un sito
-		- con selezione degli elementi da copiare
-			- dati: copia i file dalla cartella di origine a quella di destinazione
-			- database: copia il database di origine in quello di destinazione
-			- ftp: ...
-	- [FATTO] Prevedere possibilità di utilizzare SSL con certificati autofirmati
-	- [FATTO]  Prevedere possibilità di impostare la root del sito differente dalla cartella di default (deve essere comunque una sua sottodirectory)
-	- [FATTO] Prevedere un campo in cui inserire l'elenco dei pacchetti necessari per il funzionamento del sito.
-		- Implementare controllo che siano installati, elencando quelli mancanti
-			
-	- Servizio Proxy sito web
-		- inoltro a sito su indirizzo esterno al server
+- Valutare opzione di "clonazione" di un sito
+	- con selezione degli elementi da copiare
+		- dati: copia i file dalla cartella di origine a quella di destinazione
+		- database: copia il database di origine in quello di destinazione
+		- ftp: ...
+- [FATTO] Prevedere possibilità di utilizzare SSL con certificati autofirmati
+- [FATTO]  Prevedere possibilità di impostare la root del sito differente dalla cartella di default (deve essere comunque una sua sottodirectory)
+- [FATTO] Prevedere un campo in cui inserire l'elenco dei pacchetti necessari per il funzionamento del sito.
+	- Implementare controllo che siano installati, elencando quelli mancanti
 		
-	- [FATTO]  Creazione nuovo sito
-		- Mettere opzione per creare utente FTP
-			
-			
-## 1.2 FTP
-	- [FATTO] Prevedere la creazione di account non legati ad un sito web.
-		- Questo tipo di account possono avere accesso a più percorsi;
-		- Per ogni percorso deve essere possibile specificare il tipo di accesso permesso: "Sola lettura" o "lettura e modifica"
-		- Questi tipi di account possono avere una data/ora di scadenza, una volta raggiunta l'account viene disabilitato
-		- Prevedre un ulteriore parametro che determina il tempo dopo cui eliminare in automatico l'account dopo l'effettiva scadenza (0: lo elimina direttamente; -1 non lo elimina mai; valori >0 indicano i minuti dalla scadenza dopo cui eliminare l'account)
-		- Permettere la riattivazione o modifica della scadenza dell'account
+- Servizio Proxy sito web
+	- inoltro a sito su indirizzo esterno al server
 	
-	- [FATTO] Per gli account legati ad un sito web prevedere le seguenti opzioni di accesso aggiuntive:
-		- [FATTO] Accesso in sola lettura a "httpdpcs"
-		- [FATTO] Accesso in scrittura a "httpdocs" e in sola lettura a "logs"
-		- [FATTO] Accesso in sola lettura a "logs"
-		- [FATTO] Accesso in lettura e scrittura a "logs"
-	- [FATTO] Permettere modifica permessi di accesso su un account esistente (sia esso legato a sito web che no)
-	- [FATTO] Valutare fattibilità per permettre il login utente con chiave pubblica dedicata	
+- [FATTO]  Creazione nuovo sito
+	- Mettere opzione per creare utente FTP
+			
+			
+## 1.2 [FATTO] FTP
+- [FATTO] Prevedere la creazione di account non legati ad un sito web.
+	- Questo tipo di account possono avere accesso a più percorsi;
+	- Per ogni percorso deve essere possibile specificare il tipo di accesso permesso: "Sola lettura" o "lettura e modifica"
+	- Questi tipi di account possono avere una data/ora di scadenza, una volta raggiunta l'account viene disabilitato
+	- Prevedre un ulteriore parametro che determina il tempo dopo cui eliminare in automatico l'account dopo l'effettiva scadenza (0: lo elimina direttamente; -1 non lo elimina mai; valori >0 indicano i minuti dalla scadenza dopo cui eliminare l'account)
+	- Permettere la riattivazione o modifica della scadenza dell'account
 
-## 1.3 DATABASE
-	- [FATTO] Permettere la creazione di più database per sito
-	- [FATTO] Implementare opzione per permettere l'accesso al singolo database anche dall'esterno (prevedere campo per limitare le network o gli ip da cui permettere l'accesso)
+- [FATTO] Per gli account legati ad un sito web prevedere le seguenti opzioni di accesso aggiuntive:
+	- [FATTO] Accesso in sola lettura a "httpdpcs"
+	- [FATTO] Accesso in scrittura a "httpdocs" e in sola lettura a "logs"
+	- [FATTO] Accesso in sola lettura a "logs"
+	- [FATTO] Accesso in lettura e scrittura a "logs"
+- [FATTO] Permettere modifica permessi di accesso su un account esistente (sia esso legato a sito web che no)
+- [FATTO] Valutare fattibilità per permettre il login utente con chiave pubblica dedicata	
 
-## 1.4 POSTA ELETTRONICA
-	- [FATTO]Prevedere anche l'attivazione e gestione del protocollo POP3
-	- [FATTO]Possibilità di specificare, per singolo dominio, quali protocolli siano attivi;
-	- [FATTO]Possibilità di specificare a livello di casella di posta quali protocolli tra quelli disponibili per il domonio siano attivi
-	- [FATTO]implementare meccanismo di autorisponditore
-		- Periodo di inizio/Fine
-		- Messaggio di risposta
-		- Opzione per rispondere solo 1 volta per mittente o sempre
-		- Attivo/Disattivato
-		- Permettere personalizzazione tutti questi in base al mittente (sia esso a livello di domonio (@xxx) o di specifico indifizzo (io@me.local)
-		
+## 1.3 [FATTO] DATABASE
+- [FATTO] Permettere la creazione di più database per sito
+- [FATTO] Implementare opzione per permettere l'accesso al singolo database anche dall'esterno (prevedere campo per limitare le network o gli ip da cui permettere l'accesso)
+
+## 1.4 [FATTO] POSTA ELETTRONICA
+- [FATTO]Prevedere anche l'attivazione e gestione del protocollo POP3
+- [FATTO]Possibilità di specificare, per singolo dominio, quali protocolli siano attivi;
+- [FATTO]Possibilità di specificare a livello di casella di posta quali protocolli tra quelli disponibili per il domonio siano attivi
+- [FATTO]implementare meccanismo di autorisponditore
+	- Periodo di inizio/Fine
+	- Messaggio di risposta
+	- Opzione per rispondere solo 1 volta per mittente o sempre
+	- Attivo/Disattivato
+	- Permettere personalizzazione tutti questi in base al mittente (sia esso a livello di domonio (@xxx) o di specifico indifizzo (io@me.local)
+	
 ## 1.5 DOCKER
 	 
 	 > TBD
@@ -235,7 +369,7 @@
 	
 # 2. Implementazioni nel Pannello di amministrazione
 
-## 2.0 Modifiche di base
+## 2.0 [FATTO] Modifiche di base
 	- [FATTO] Modificare interfaccia in modo che la barra del menu rimanga sempre visibile in alto anche quando si scorre in basso la pagina
 	- 
 
@@ -262,38 +396,31 @@
 			- Docker
 			- DNS
 
-## 2.1 SITI WEB
-
-	- [FATTO]  Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
-	- [FATTO]  Modifiche ad interfaccia per modifiche a "root" e "pacchetti necessari"
+## 2.1 [FATTO] SITI WEB
+- [FATTO]  Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
+- [FATTO]  Modifiche ad interfaccia per modifiche a "root" e "pacchetti necessari"
 	
+## 2.2 [FATTO] FTP
+- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
 
-## 2.2 FTP
-	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+- [FATTO] Gestione account "Usa e getta" (
+	- Possibilità di creazione (da parte di account utente con diritti limitati) di account con scadenza e spazio prefissati;
 	
-	- [WIP] Gestione account "Usa e getta" (
-		- Possibilità di creazione (da parte di account utente con diritti limitati) di account con scadenza e spazio prefissati;
-	
-## 2.3 DATABASE
-	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+## 2.3 [FATTO] DATABASE
+- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
 
-## 2.4 POSTA ELETTRONICA
-	- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
-## 2.5 DOCKER
-	- Aggiungere tasto "backup" su elenco App
-	- Prevedere opzione per impostare un backup automatico dell'App
-		- percorso di destinazione del backup
-		- quando eseguirlo
-		- numero backup da conservare
-	- Nella scheda dell'App, Mostrare elenco ultimi backup con relativo status
-	- [FATTO] Implementare sezione per inviare comandi docker da interfaccia
+## 2.4 [FATTO] POSTA ELETTRONICA
+- [FATTO] Aggiornamento interfaccia per implementazione fatte ai servizi
+
+## [FATTO] 2.5 DOCKER
+- [FATTO] Implementare sezione per inviare comandi docker da interfaccia
 		
 
 
 
 
 ## 2.6 Nuove implementazioni
-### 2.6.1  Nuove voci di menu
+### 2.6.1  [FATTO] Nuove voci di menu
 - Aggiungere una nuova voce al menu "SISTEMA" in cui mostrare
 	- [FATTO] sezione "comandi di sistema"
 		- Mettere tasto per lanciare aggiornamento del pannello (lancia script "install-panel.sh")
@@ -311,14 +438,14 @@
 
 ### 2.7 Valutazione Nuove funzionalità		
 
-### 2.7.1 Utenti con accessi limitati
-	- Valutazione gestione utenti con diritti limitati ad una "lista di domini" o "funzionalità"
+### 2.7.1 [FATTO] Utenti con accessi limitati
+	- [FATTO] Valutazione gestione utenti con diritti limitati ad una "lista di domini" o "funzionalità"
 		- Permettere la creazione di utenti che possano agire solo sugli elementi a lui legati
 
 
 
 			
-# 3. BUG FIX
+# 3. [FATTO] BUG FIX
 
 	- DOCKER
 		- [FATTO] Modifica di funcionamento
