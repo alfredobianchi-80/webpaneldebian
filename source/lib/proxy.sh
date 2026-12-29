@@ -126,6 +126,7 @@ server_check() {
 local_port_check() {
   local l
   [[ "$1" != 80 && "$1" != 443 ]] || die "La porta $1 è di Apache: il sito richiamerebbe sé stesso"
+  [[ -z "$(port_proto "$1")" ]] || die "La porta $1 è riservata ai siti di Apache (Sistema, scheda Apache)"
   l="$(ss -Hltnp "sport = :$1" 2>/dev/null | awk '/"apache2"/{print $4}')"
   ! grep -qE '^(\*|0\.0\.0\.0|\[::\]|127\.0\.0\.1):' <<<"$l" || die "La porta $1 è di Apache: il sito richiamerebbe sé stesso"
 }
@@ -258,6 +259,7 @@ proxy_common() {
     RewriteRule ^ - [R=508,L]
     RequestHeader append X-Server-Setup-Via "$1"
 CONF
+  [[ -z "${SITE_PORT:-}" ]] || echo "    RequestHeader set X-Forwarded-Port \"$SITE_PORT\""
 }
 
 # proxy_block_port <fqdn> <porta> <http|https>
@@ -343,7 +345,7 @@ proxy_block() {
     ProxyPassReverse / "balancer://$b/"
 CONF
   # Server con un percorso: corregge anche i reindirizzamenti scritti con il nome del sito o senza nome
-  [[ $kind != reverse ]] || { url_split "${P_URLS[0]}"; [[ -z "$U_PATH" ]] || printf '    ProxyPassReverse / "%s/"\n' "http://$fqdn$U_PATH" "https://$fqdn$U_PATH" "$U_PATH"; }
+  [[ $kind != reverse ]] || { url_split "${P_URLS[0]}"; [[ -z "$U_PATH" ]] || printf '    ProxyPassReverse / "%s/"\n' "http://$fqdn${SITE_PORT:+:$SITE_PORT}$U_PATH" "https://$fqdn${SITE_PORT:+:$SITE_PORT}$U_PATH" "$U_PATH"; }
 }
 
 # Moduli Apache necessari a un tipo di sito
@@ -360,7 +362,8 @@ kind_modules() {
 proxy_states() {
   local scheme=http port=80 out i n s
   case "$(site_meta_get "$1" SSL)" in yes|self) scheme=https; port=443 ;; esac
-  out="$(curl -sk --noproxy "$1" -m 4 --resolve "$1:$port:127.0.0.1" -H @<(printf 'X-Status-Key: %s' "$(status_key)") "$scheme://$1$PROXY_STATUS_PATH?auto" 2>/dev/null || true)"
+  s="$(site_meta_get "$1" PORT)"; port="${s:-$port}"
+  out="$(curl -sk --noproxy "$1" -m 4 --resolve "$1:$port:127.0.0.1" -H @<(printf 'X-Status-Key: %s' "$(status_key)") "$scheme://$1:$port$PROXY_STATUS_PATH?auto" 2>/dev/null || true)"
   n="$(grep -c '^server' "$(site_spec_file "$1")" || true)"
   for ((i = 0; i < n; i++)); do
     s="$(sed -n "s/^ProxyBalancer\[0\]Worker\[$i\]Status: //p" <<<"$out")"

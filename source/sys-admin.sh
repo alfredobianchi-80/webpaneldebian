@@ -23,6 +23,10 @@
 #                             server o ai siti)
 #   apache-modules [--tsv]    moduli Apache installati: attivi o no, e perché non si
 #                             possono cambiare (necessario, incompatibile, siti)
+#   port-list [--tsv]         porte ammesse per i siti oltre a 80 e 443: protocollo, siti
+#                             che le usano (la porta è aperta solo se un sito attivo la usa)
+#   port-add <porta> http|https   ammette una porta
+#   port-del <porta>          la toglie, se nessun sito la usa
 #   php-params <X.Y>          parametri PHP dei siti: valore attuale e predefinito
 #   php-params-set <X.Y> <nome>=<valore>...
 #                             modifica i parametri (file 95-server-setup-custom.ini)
@@ -49,6 +53,8 @@ BASE="$(dirname "$(readlink -f "$0")")"
 source "$BASE/lib/common.sh"
 # shellcheck source=lib/web.sh
 source "$BASE/lib/web.sh"
+# shellcheck source=lib/ports.sh
+source "$BASE/lib/ports.sh"
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
@@ -444,6 +450,35 @@ case "$cmd" in
       if [[ $tsv == yes ]]; then printf '%s\t%s\t%s\t%s\n' "$m" "$st" "$lock" "${who[$m]:--}"
       else printf '%-22s %-4s %s\n' "$m" "$st" "$(case $lock in required) echo "necessario al server" ;; incompatible) echo "non compatibile" ;; sites) echo "usato da: ${who[$m]}" ;; esac)"; fi
     done ;;
+
+  port-list)
+    [[ $# -eq 0 || "$*" == --tsv ]] || usage 1
+    used=" $(ports_used | xargs) "
+    [[ "${1:-}" == --tsv || -n "$(ports_all)" ]] || info "Nessuna porta ammessa oltre a 80 e 443: aggiungila con port-add"
+    while IFS=$'\t' read -r p proto; do
+      sites="$(port_sites "$p" | xargs)"; open=no; [[ "$used" != *" $p "* ]] || open=yes
+      if [[ "${1:-}" == --tsv ]]; then printf '%s\t%s\t%s\t%s\n' "$p" "$proto" "$open" "${sites:--}"
+      else printf '%-6s %-6s %-8s %s\n' "$p" "$proto" "$([[ $open == yes ]] && echo aperta || echo chiusa)" "${sites:-nessun sito}"; fi
+    done < <(ports_all) ;;
+
+  port-add)
+    [[ $# -eq 2 && "$2" =~ ^https?$ ]] || usage 1
+    [[ -z "$(port_proto "$1")" ]] || die "La porta $1 è già ammessa"
+    why="$(port_problem "$1")"
+    [[ -z "$why" ]] || die "La porta $1 non si può usare: $why"
+    install -d -m 755 /etc/server-setup
+    { ports_all; printf '%s\t%s\n' "$1" "$2"; } | sort -n >"$WEB_PORTS_FILE.tmp"
+    chmod 644 "$WEB_PORTS_FILE.tmp"; mv -f "$WEB_PORTS_FILE.tmp" "$WEB_PORTS_FILE"
+    ok "Porta $1 (${2^^}) ammessa: si apre quando un sito la usa" ;;
+
+  port-del)
+    [[ $# -eq 1 && "$1" =~ ^[0-9]{1,5}$ ]] || usage 1
+    [[ -n "$(port_proto "$1")" ]] || die "La porta $1 non è nell'elenco"
+    sites="$(port_sites "$1" | xargs)"
+    [[ -z "$sites" ]] || die "La porta $1 è usata da: $sites. Cambia prima la porta di questi siti"
+    ports_all | awk -F'\t' -v p="$1" '$1 != p' >"$WEB_PORTS_FILE.tmp"
+    chmod 644 "$WEB_PORTS_FILE.tmp"; mv -f "$WEB_PORTS_FILE.tmp" "$WEB_PORTS_FILE"
+    ok "Porta $1 tolta dall'elenco" ;;
 
   php-params)
     # Righe TSV: nome, valore attuale, valore predefinito (senza le modifiche fatte qui)

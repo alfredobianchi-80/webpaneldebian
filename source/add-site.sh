@@ -22,6 +22,8 @@
 #   --proxy PORTA    inoltra il sito a un'app in ascolto su 127.0.0.1:PORTA
 #                    (es. un container Docker); il sito non usa PHP
 #   --no-proxy       toglie l'inoltro (il sito torna a servire httpdocs)
+#   --port PORTA     porta del sito al posto di 80 e 443, tra quelle ammesse (sys-admin.sh
+#                    port-list). La porta 80 rimanda a quella scelta. --port 0: porte normali
 #   --kind TIPO      tipo del sito: web, port (come --proxy), reverse, balancer, failover
 #
 # Opzioni di reverse, balancer e failover (quelle non indicate restano salvate):
@@ -63,6 +65,8 @@ source "$BASE/lib/common.sh"
 source "$BASE/lib/web.sh"
 # shellcheck source=lib/proxy.sh
 source "$BASE/lib/proxy.sh"
+# shellcheck source=lib/ports.sh
+source "$BASE/lib/ports.sh"
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
@@ -77,6 +81,7 @@ PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
 USE_PHP=yes; WANT_DB=no; ALIASES=()
 PHP_SET=no; ALIAS_SET=no; PROXY_PORT=""; PROXY_SET=no; SSL_MODE=""; RENEW_SELF=no
 ROOT_SUB=""; ROOT_SET=no; HTACCESS=""
+SITE_PORT=""; PORT_SET=no; SITE_PROTO=""
 KIND=""; SPEC_SRC=""; O_SERVERS=(); O_RULES=(); O_NORULES=no; O_LINES=(); O_CHECK=""; O_EVERY=""
 
 while [[ $# -gt 0 ]]; do
@@ -92,6 +97,7 @@ while [[ $# -gt 0 ]]; do
     --db)     WANT_DB=yes ;;
     --proxy)  PROXY_PORT="${2:?manca la porta}"; PROXY_SET=yes; KIND=port; shift ;;
     --no-proxy) PROXY_PORT=""; PROXY_SET=yes; KIND=web ;;
+    --port)   SITE_PORT="${2:?manca la porta}"; PORT_SET=yes; shift ;;
     --kind)   KIND="${2:?manca il tipo}"; shift ;;
     --server) O_SERVERS+=("${2:?manca il server}"); shift ;;
     --rule)   [[ $# -ge 4 ]] || die "--rule richiede azione, da, a"; O_RULES+=("$2"$'\t'"$3"$'\t'"$4"); shift 3 ;;
@@ -150,6 +156,7 @@ if [[ -f "$META" ]]; then
     if [[ $PHP_SET == yes ]]; then KIND=web; fi
   fi
   if [[ $PROXY_SET == no && $KIND == port ]]; then PROXY_PORT="$(site_meta_get "$FQDN" PROXY)"; fi
+  [[ $PORT_SET == yes ]] || SITE_PORT="$(site_meta_get "$FQDN" PORT)"
   [[ $ROOT_SET == yes ]] || ROOT_SUB="$(site_meta_get "$FQDN" DOCROOT)"
   [[ -n "$HTACCESS" ]] || HTACCESS="$(site_meta_get "$FQDN" HTACCESS)"
   old_alias="$(site_meta_get "$FQDN" ALIASES_EXTRA)"
@@ -158,6 +165,19 @@ fi
 ALIASES_EXTRA="${ALIASES[*]}"
 [[ "$HOST" == "www" ]] && ALIASES=("$DOMAIN" "${ALIASES[@]}")
 for a in "${ALIASES[@]}"; do valid_domain "$a" || die "Alias non valido: $a"; done
+
+# ---------- Porta -------------------------------------------------------------
+[[ "$SITE_PORT" != 0 ]] || SITE_PORT=""
+if [[ -n "$SITE_PORT" ]]; then
+  [[ "$SITE_PORT" == "$PROXY_PORT" ]] && die "La porta $SITE_PORT non può essere insieme quella del sito e quella dell'app"
+  port_check "$SITE_PORT"
+  SITE_PROTO="$(port_proto "$SITE_PORT")"
+  case "$SITE_PROTO:${SSL_MODE:-no}" in
+    https:no) die "La porta $SITE_PORT è HTTPS: serve un certificato (Let's Encrypt o autofirmato). Per usare solo HTTP cambia prima la porta" ;;
+    http:le|http:self) die "La porta $SITE_PORT è HTTP: scegli una porta HTTPS o togli HTTPS dal sito" ;;
+    http:*) SSL_MODE=no ;;
+  esac
+fi
 
 # ---------- Tipo del sito ----------------------------------------------------
 KIND="${KIND:-web}"
@@ -386,7 +406,13 @@ write_vhost() {
     echo "    DocumentRoot $DOCROOT"
     echo "    ErrorLog  $LOGDIR/error.log"
     echo "    CustomLog $LOGDIR/access.log combined"
-    if [[ $CUR_MODE != no ]]; then
+    if [[ -n "$SITE_PORT" ]]; then
+      echo "    # Il sito usa la porta $SITE_PORT: qui restano la verifica Let's Encrypt e il rinvio"
+      echo "    RewriteEngine On"
+      echo "    RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/"
+      if [[ $SITE_PROTO == https && $CUR_MODE == no ]]; then echo "    RewriteRule ^ - [R=503,L]"   # in attesa del certificato
+      else echo "    RewriteRule ^ $SITE_PROTO://%{SERVER_NAME}:$SITE_PORT%{REQUEST_URI} [R=302,L]"; fi
+    elif [[ $CUR_MODE != no ]]; then
       echo "    RewriteEngine On"
       echo "    RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/"
       echo "    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]"
@@ -396,28 +422,31 @@ write_vhost() {
       site_proxy_block http
     fi
     echo "</VirtualHost>"
-    if [[ $CUR_MODE != no ]]; then
+    if [[ $CUR_MODE != no || $SITE_PROTO == http ]]; then
       echo
-      echo "<VirtualHost *:443>"
+      echo "<VirtualHost *:${SITE_PORT:-443}>"
       echo "    ServerName $FQDN"
       [[ -n "$alias_line" ]] && echo "$alias_line"
       echo "    DocumentRoot $DOCROOT"
       echo "    ErrorLog  $LOGDIR/error.log"
       echo "    CustomLog $LOGDIR/access.log combined"
-      echo "    Protocols h2 http/1.1"
-      echo "    SSLEngine on"
+      if [[ $CUR_MODE != no ]]; then
+        echo "    Protocols h2 http/1.1"
+        echo "    SSLEngine on"
+      fi
       if [[ $CUR_MODE == le ]]; then
         echo "    SSLCertificateFile    $CERT_DIR/fullchain.pem"
         echo "    SSLCertificateKeyFile $CERT_DIR/privkey.pem"
-        echo "    Header always set Strict-Transport-Security \"max-age=31536000\""
-      else
+        # HSTS vale per tutte le porte del nome: con una porta propria la porta 80 non sarebbe più raggiungibile
+        echo "    Header always set Strict-Transport-Security \"max-age=$([[ -n "$SITE_PORT" ]] && echo 0 || echo 31536000)\""
+      elif [[ $CUR_MODE == self ]]; then
         echo "    # Certificato autofirmato (add-site.sh --ssl-self)"
         echo "    SSLCertificateFile    $SELF_DIR/cert.pem"
         echo "    SSLCertificateKeyFile $SELF_DIR/key.pem"
       fi
       [[ -n "$htaccess_block" ]] && echo "$htaccess_block"
       [[ -n "$php_block" ]] && echo "$php_block"
-      site_proxy_block https
+      if [[ $CUR_MODE != no ]]; then site_proxy_block https; else site_proxy_block http; fi
       echo "</VirtualHost>"
     fi
   } >"$VHOST"
@@ -428,8 +457,11 @@ write_vhost() {
 backup_file "$VHOST"
 write_vhost
 if [[ $META_ENABLED == yes ]]; then a2ensite -q "$FQDN" >/dev/null; else warn "Sito sospeso: configurazione aggiornata ma non attivata"; fi
+PORT_ON="$SITE_PORT"; [[ $META_ENABLED == yes ]] || PORT_ON=""
+ports_apply "$FQDN" "$PORT_ON"
 reload_apache
-ok "Virtual host HTTP attivo"
+ports_firewall "$FQDN" "$PORT_ON"
+ok "Virtual host attivo"
 
 if [[ $SSL_MODE == le && $CUR_MODE != le ]]; then
   request_certificate "$FQDN" "$FQDN" "${ALIASES[@]}"
@@ -489,7 +521,7 @@ site_meta_write "$FQDN" \
   PHP "$([[ $USE_PHP == yes ]] && echo "$PHP_VER" || echo no)" \
   SSL "$(case $CUR_MODE in le) echo yes ;; self) echo self ;; *) echo no ;; esac)" \
   SSL_EXPIRES "$([[ $CUR_MODE == self ]] && date -d "$(self_cert_expiry "$FQDN")" +%F || true)" ALIASES_EXTRA "$ALIASES_EXTRA" ALIASES "${ALIASES[*]}" \
-  DB "$META_DB" DOCROOT "$ROOT_SUB" PROXY "$PROXY_PORT" KIND "$KIND" ENABLED "$META_ENABLED" USER "$SUSER" SITE_DIR "$SITE_DIR" \
+  DB "$META_DB" DOCROOT "$ROOT_SUB" PORT "$SITE_PORT" PROXY "$PROXY_PORT" KIND "$KIND" ENABLED "$META_ENABLED" USER "$SUSER" SITE_DIR "$SITE_DIR" \
   MODULES_PHP "$META_MOD_PHP" MODULES_APACHE "$META_MOD_APACHE" HTACCESS "$HTACCESS" \
   CREATED "$META_CREATED" UPDATED "$(date '+%F %T')"
 
@@ -503,7 +535,7 @@ proto=$([[ $CUR_MODE != no ]] && echo https || echo http)
 cat <<SUM
 
   Tipo:       $(kind_title "$KIND")
-  URL:        $proto://$FQDN/  ${ALIASES[*]:+(alias: ${ALIASES[*]})}
+  URL:        $proto://$FQDN${SITE_PORT:+:$SITE_PORT}/  ${ALIASES[*]:+(alias: ${ALIASES[*]})}
   Radice:     $DOCROOT
   Log:        $LOGDIR
   Utente:     $SUSER

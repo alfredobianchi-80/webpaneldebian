@@ -14,6 +14,7 @@
 #   image-prune                       elimina le immagini non usate
 #
 # App Compose (una cartella per app: $DOCKER_APPS_DIR/<app>/compose.yaml)
+#   app-ports                         porte pubblicate nei file compose di tutte le app
 #   app-list    [--tsv]               app con container attivi/totali e porte
 #   app-add     <app> [file]          crea l'app dal file compose (o da stdin)
 #   app-edit    <app> [file]          sostituisce il file compose e lo applica
@@ -173,8 +174,10 @@ check_compose() {
   json="$(docker compose --project-directory "$dir" -p check -f "$file" config --format json 2>&1)" \
     || die "File compose non valido: $(tail -n 3 <<<"$json")"
   [[ $CHECK == yes ]] || { warn "Controllo di sicurezza saltato (--no-check)"; return 0; }
+  # Porte dei siti (Sistema, scheda Apache): prese da un container, fermerebbero Apache al riavvio
+  local webports; webports="$({ grep -oE '^[0-9]+' /etc/server-setup/web-ports 2>/dev/null || true; } | jq -s .)"
   local localonly=false; is_yes "${DOCKER_LOCAL_PORTS_ONLY:-yes}" && localonly=true
-  problems="$(jq -r --arg d "$dir" --argjson localonly "$localonly" '
+  problems="$(jq -r --arg d "$dir" --argjson localonly "$localonly" --argjson webports "${webports:-[]}" '
     def inside: (. == $d or startswith($d + "/")) and (contains("/../") or endswith("/..") | not);
     [
       ((.services // {}) | to_entries[] | .key as $s | .value |
@@ -204,6 +207,9 @@ check_compose() {
         (if $localonly then ((.ports // [])[] | select((.host_ip // "") as $ip | $ip != "" and $ip != "127.0.0.1" and $ip != "::1")
           | "\($s): porta \(.published) pubblicata su \(.host_ip) (ammesso solo 127.0.0.1)") else empty end)
       ),
+      ((.services // {}) | to_entries[] | .key as $s | (.value.ports // [])[] | (.published // "" | tostring | split("-") | map(tonumber? // empty)) as $r
+        | select(($r | length) > 0) | $webports[] | select(. >= $r[0] and . <= $r[-1])
+        | "\($s): porta \(.) riservata ai siti di Apache"),
       ((.volumes // {}) | to_entries[] | select((.value.driver_opts.device // "") as $dv | $dv != "" and ($dv | inside | not))
         | "volume \(.key): device \(.value.driver_opts.device)"),
       ((.networks // {}) | to_entries[] | select(.value.name == "host" or .value.driver == "host") | "rete \(.key): rete host"),
@@ -275,6 +281,14 @@ case "$cmd" in
       ports="$(docker ps --filter "label=com.docker.compose.project=$app" --format '{{.Ports}}' \
                | tr ',' '\n' | sed -n 's/^ *\([][0-9.:]*:[0-9]*\)->.*/\1/p' | sort -u | xargs)"
       row "$app" "$run/$total" "$ports"
+    done ;;
+
+  app-ports)   # porte pubblicate nei file compose, anche delle app senza container: righe "da a app"
+    for f in "$APPS_DIR"/*/compose.yaml; do
+      [[ -f "$f" ]] || continue
+      d="$(dirname "$f")"
+      { docker compose --project-directory "$d" -p check -f "$f" config --format json 2>/dev/null || true; } \
+        | jq -r --arg a "$(basename "$d")" '(.services // {})[] | (.ports // [])[] | (.published // "" | tostring | split("-")) | select(.[0] != null and .[0] != "") | "\(.[0]) \(.[-1]) \($a)"' || true
     done ;;
 
   app-add)

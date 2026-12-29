@@ -277,6 +277,24 @@ function sys_page_apache(): string {
             ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'disattivato']],
         ]) . '<div class="scroll"><table id="apache-table"><tr><th>Modulo</th><th>A che cosa serve</th><th>Stato</th><th></th></tr>' . $rows . '</table></div>') . '</section>';
 
+    // ---------------------------------------------- porte dei siti
+    $edit = can_do('/system/port-add'); $rows = '';
+    foreach (helper_rows(['sys', 'port-list']) as $r) {
+        [$p, $proto, $open, $sites] = $r + ['', '', '', '-'];
+        $l = $sites === '-' ? [] : explode(' ', $sites);
+        $rows .= '<tr><td><b>' . h($p) . '</b></td><td>' . h(strtoupper($proto)) . '</td><td>' . ($open === 'yes' ? badge(true, 'aperta') : '<span class="badge">chiusa</span>') . '</td><td>'
+            . ($l ? implode(', ', array_map(fn($f) => link_if('/sites/view?fqdn=' . urlencode($f), h($f)), $l)) : '<span class="muted">nessuno</span>') . '</td><td>'
+            . ($l ? '' : button_form('/system/port-del', ['port' => $p], 'Togli', 'small warn', "Togliere la porta $p da quelle ammesse?")) . '</td></tr>';
+    }
+    $html .= '<section class="card" id="ports"><h2>Porte dei siti</h2>
+<p class="muted">Oltre a 80 e 443, un sito può usare solo una porta di questo elenco: si sceglie nella scheda del sito. Una porta è aperta, anche nel firewall,
+solo finché un sito attivo la usa. Ogni porta è HTTP oppure HTTPS per tutti i siti. Le app Docker non possono usare queste porte.</p>'
+        . ($rows !== '' ? '<table><tr><th>Porta</th><th>Protocollo</th><th>Stato</th><th>Siti</th><th></th></tr>' . $rows . '</table>' : '<p>Nessuna porta ammessa oltre a 80 e 443.</p>')
+        . ($edit ? '<form method="post" action="/system/port-add" data-busy>' . csrf_field() . '<div class="row"><label>Nuova porta <input name="port" inputmode="numeric" pattern="[0-9]{4,5}" required placeholder="8443" value="' . h($_SESSION['port_draft'][0] ?? '') . '"></label>
+<label>Protocollo <select name="proto"><option value="https">HTTPS</option><option value="http"' . (($_SESSION['port_draft'][1] ?? '') === 'http' ? ' selected' : '') . '>HTTP</option></select></label></div>
+<button class="btn primary">Aggiungi porta</button></form>' : '') . '</section>';
+    unset($_SESSION['port_draft']);
+
     // ---------------------------------------------- parametri PHP
     $versions = array_values(array_filter(explode(' ', server_info()['php_versions'] ?? '')));
     $ver = in_array(get('php'), $versions, true) ? get('php') : (in_array(server_info()['php_default'] ?? '', $versions, true) ? server_info()['php_default'] : ($versions[0] ?? ''));
@@ -323,7 +341,7 @@ return [
         'GET /system' => 'system.view', 'GET /system/job' => 'system.view', 'POST /system/update' => 'system.manage',
         'POST /system/upload' => 'system.manage', 'POST /system/upload-apply' => 'system.manage', 'POST /system/upload-discard' => 'system.manage',
         'POST /system/pkg-install' => 'system.manage', 'POST /system/mod-enable' => 'system.manage',
-        'POST /system/apache-mod' => 'system.manage', 'POST /system/php-params' => 'system.manage', 'POST /system/php-params-reset' => 'system.manage',
+        'POST /system/apache-mod' => 'system.manage', 'POST /system/port-add' => 'system.manage', 'POST /system/port-del' => 'system.manage', 'POST /system/php-params' => 'system.manage', 'POST /system/php-params-reset' => 'system.manage',
     ],
     'routes' => [
         'GET /system' => function () {
@@ -402,6 +420,19 @@ return [
             if (!preg_match('/^[a-z0-9_]{1,40}$/', $mod)) flash('error', 'Modulo non valido.');
             else run_action(($on ? 'Attivazione' : 'Disattivazione') . " del modulo Apache $mod", ['sys', $on ? 'mod-enable' : 'mod-disable', 'apache', $mod]);
             redirect(sys_tab_url('apache', 'apache-modules'));
+        },
+        'POST /system/port-add' => function () {
+            $p = trim(post('port')); $proto = post('proto') === 'http' ? 'http' : 'https';
+            if (!preg_match('/^[0-9]{1,5}$/', $p)) { flash('error', 'Porta non valida: un numero da 1024 a 65535.'); $ok = false; }
+            else $ok = run_action("Porta $p", ['sys', 'port-add', $p, $proto]);
+            if (!$ok) $_SESSION['port_draft'] = [substr($p, 0, 5), $proto];
+            redirect(sys_tab_url('apache', 'ports'));
+        },
+        'POST /system/port-del' => function () {
+            $p = post('port');
+            if (!preg_match('/^[0-9]{1,5}$/', $p)) flash('error', 'Porta non valida.');
+            else run_action("Eliminazione della porta $p", ['sys', 'port-del', $p]);
+            redirect(sys_tab_url('apache', 'ports'));
         },
         'POST /system/php-params' => function () {
             $ver = sys_php_version_post(); $args = ['sys', 'php-params-set', $ver]; $err = []; $vals = [];

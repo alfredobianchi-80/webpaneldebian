@@ -249,6 +249,31 @@ function sites_ssl_badge(array $s): string {
     };
 }
 
+/** Porte ammesse oltre a 80 e 443: [porta => http|https] (vedi lib/ports.sh) */
+function sites_ports(): array {
+    $out = []; $f = dirname(cfg('sites_meta_dir', '/etc/server-setup/sites')) . '/web-ports';
+    foreach (is_file($f) ? (file($f, FILE_IGNORE_NEW_LINES) ?: []) : [] as $l) {
+        $c = explode("\t", $l);
+        if (count($c) === 2 && preg_match('/^[0-9]{4,5}$/', $c[0]) && in_array($c[1], ['http', 'https'], true)) $out[$c[0]] = $c[1];
+    }
+    return $out;
+}
+function sites_port_field(string $cur): string {
+    $o = '';
+    foreach (sites_ports() as $p => $proto) $o .= '<option value="' . h((string)$p) . '"' . ((string)$p === $cur ? ' selected' : '') . '>' . h($p . ' (' . strtoupper($proto) . ')') . '</option>';
+    return '<label>Porta <select name="port"><option value="0" data-default>80 e 443 (normali)</option>' . $o . '</select></label>
+<p class="muted">' . ($o === '' ? 'Le altre porte si ammettono in ' . link_if('/system?tab=apache#ports', 'Sistema, scheda Apache') . '.'
+        : 'Una porta diversa sostituisce 80 e 443: la porta 80 rimanda a quella scelta. Una porta HTTPS richiede un certificato, una HTTP non lo ammette.') . '</p>';
+}
+/** Porta scelta nel modulo; '0' = porte normali, null se non ammessa */
+function sites_port_post(): ?string {
+    $p = post('port', '0');
+    return $p === '0' || $p === '' ? '0' : (isset(sites_ports()[$p]) ? $p : null);
+}
+function sites_url(array $s): string {
+    return (sites_ssl($s) !== 'no' ? 'https://' : 'http://') . $s['FQDN'] . (($s['PORT'] ?? '') !== '' ? ':' . $s['PORT'] : '');
+}
+
 function sites_alias_args(string $raw): array {
     $args = [];
     foreach (preg_split('/[\s,]+/', strtolower(trim($raw))) as $a) {
@@ -296,7 +321,7 @@ function sites_known_domains(): array {
 }
 
 /** Campi del modulo "Nuovo sito" conservati in caso di errore (la password FTP no) */
-const SITES_DRAFT_FIELDS = ['host', 'domain', 'php', 'kind', 'proxy', 'aliases', 'ssl', 'docroot', 'db', 'ftp', 'ftp_user'];
+const SITES_DRAFT_FIELDS = ['host', 'domain', 'php', 'kind', 'proxy', 'port', 'aliases', 'ssl', 'docroot', 'db', 'ftp', 'ftp_user'];
 function sites_new_fail(string $msg = ''): never {
     if ($msg !== '') flash('error', $msg);
     $d = [];
@@ -364,17 +389,18 @@ return [
                     'tipo' => sites_kind($s),
                     'php' => sites_php_filter($s),
                     'proto' => sites_ssl($s),
+                    'porta' => ($s['PORT'] ?? '') ?: 'std',
                     'stato' => ($s['ENABLED'] ?? 'yes') === 'yes' ? 'on' : 'off',
                     'dim' => $d === null ? '' : (string)($d[0] + $d[1]),
                 ] + bk_col_values('site', $s['FQDN']));
                 $space = $d === null ? '<td colspan="3" class="muted">—</td>'
                     : '<td class="num">' . h(sites_bytes($d[0])) . '</td><td class="num">' . h(sites_bytes($d[1])) . '</td><td class="num"><b>' . h(sites_bytes($d[0] + $d[1])) . '</b></td>';
-                $url = (sites_ssl($s) !== 'no' ? 'https://' : 'http://') . $s['FQDN'];
+                $url = sites_url($s);
                 $rows .= '<tr' . $attrs . '><td><a href="/sites/view?fqdn=' . h(urlencode($s['FQDN'])) . '"><b>' . h($s['FQDN']) . '</b></a>'
                     . '<br><small>' . h($s['ALIASES'] ?? '') . '</small></td>'
                     . '<td>' . sites_kind_badge($s) . '</td>'
                     . '<td>' . h(sites_php_label($s)) . (($sb = sites_state_badge(sites_kind($s), $states[$s['FQDN']] ?? [])) !== '' ? '<br>' . $sb : '') . '</td>'
-                    . '<td>' . sites_ssl_badge($s) . '</td>'
+                    . '<td>' . sites_ssl_badge($s) . (($s['PORT'] ?? '') !== '' ? '<br><small>porta ' . h($s['PORT']) . '</small>' : '') . '</td>'
                     . $space
                     . (($dbb = sites_db_bytes($s, $dbs)) === null ? '<td class="num muted">—</td>'
                         : '<td class="num">' . h(sites_bytes($dbb)) . '<br><small class="muted">' . h(str_replace(' ', ', ', $s['DB'])) . '</small></td>')
@@ -390,6 +416,7 @@ return [
                 ['key' => 'tipo', 'label' => 'Tipo', 'type' => 'multi', 'options' => SITES_KINDS],
                 ['key' => 'php', 'label' => 'PHP', 'type' => 'multi', 'options' => filter_options($fv['php'] ?? [])],
                 ['key' => 'proto', 'label' => 'Protocollo', 'type' => 'multi', 'options' => ['yes' => 'HTTPS Let\'s Encrypt', 'self' => 'HTTPS autofirmato', 'no' => 'solo HTTP']],
+                ['key' => 'porta', 'label' => 'Porta', 'type' => 'multi', 'options' => ['std' => '80 e 443'] + array_combine(array_keys(sites_ports()), array_keys(sites_ports()))],
                 ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'sospeso']],
                 ['key' => 'dim', 'label' => 'Dimensione totale (MB)', 'type' => 'range', 'unit' => 1048576],
                 ...bk_col_filters(),
@@ -412,7 +439,7 @@ return [
             $le = ($info['le_email'] ?? 'no') === 'yes';
             $php0 = $info['php_default'] ?? '';
             $d = ($_SESSION['site_draft'] ?? []) + ['host' => '', 'domain' => '', 'php' => $php0,
-                'kind' => get('proxy') !== '' ? 'port' : 'web', 'proxy' => get('proxy'), 'spec' => SITES_SPEC0, 'aliases' => '',
+                'kind' => get('proxy') !== '' ? 'port' : 'web', 'proxy' => get('proxy'), 'spec' => SITES_SPEC0, 'port' => '', 'aliases' => '',
                 'ssl' => '', 'docroot' => '', 'db' => '', 'ftp' => '', 'ftp_user' => ''];
             unset($_SESSION['site_draft']);
             $opts = '';
@@ -438,6 +465,7 @@ I file vanno in <code>' . h(cfg('web_root', '/home/web')) . '/dominio/host/httpd
 <option value="self"' . $sel('self') . '>Certificato autofirmato</option></select></label>
 <p class="muted">Let\'s Encrypt: il DNS del sito deve già puntare a questo server. Autofirmato: creato subito da questo server,
 per siti interni o di prova; il browser mostra un avviso finché il certificato non viene accettato.</p>
+' . sites_port_field($d['port']) . '
 <div data-kinds="web">
 <label>Radice del sito dentro httpdocs (facoltativa) <input name="docroot" value="' . h($d['docroot']) . '" placeholder="es. public" pattern="[A-Za-z0-9._/\-]*"
  data-hint="percorso dentro httpdocs, es. public"></label>
@@ -495,6 +523,10 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
                 if (!preg_match(RE_DOMAIN, $a)) { $err[] = "Alias non valido: $a"; continue; }
                 array_push($al, '--alias', $a);
             }
+            $port = sites_port_post(); $ssl = post('ssl');
+            if ($port === null) $err[] = 'Porta non ammessa';
+            elseif ($port !== '0' && sites_ports()[$port] === 'https' && $ssl === '') $err[] = "La porta $port è HTTPS: scegli un certificato";
+            elseif ($port !== '0' && sites_ports()[$port] === 'http' && $ssl !== '') $err[] = "La porta $port è HTTP: scegli «No, solo HTTP» o una porta HTTPS";
             $root = sites_docroot_post();
             if ($root === null) $err[] = 'Radice non valida: percorso dentro httpdocs, es. public';
             if ($kind !== 'web') $root = '';
@@ -511,7 +543,7 @@ per siti interni o di prova; il browser mostra un avviso finché il certificato 
             if ($err) sites_new_fail(count($err) === 1 ? $err[0] . '.' : 'Controlla i campi: ' . implode('; ', $err) . '.');
 
             $args = array_merge(['site-add', $domain, $host], $pa, $al);
-            $ssl = post('ssl');
+            if ($port !== '0') array_push($args, '--port', $port);
             if ($ssl === 'le' || $ssl === '1') $args[] = '--ssl'; elseif ($ssl === 'self') $args[] = '--ssl-self';
             if ($kind === 'web' && post('db') === '1') $args[] = '--db';
             if ($root !== '') array_push($args, '--docroot', $root);
@@ -647,7 +679,7 @@ reindirizzamenti, intestazioni, pagine di errore, cache, tipi di file e protezio
 <dt>Utente</dt><dd><code>' . h($s['USER'] ?? '') . '</code></dd>
 <dt>Creato</dt><dd>' . h($s['CREATED'] ?? '') . ' <small>(aggiornato ' . h($s['UPDATED'] ?? '') . ')</small></dd>
 </dl>
-<p><a href="' . h(($ssl ? 'https://' : 'http://') . $fqdn) . '" target="_blank" rel="noopener">Apri il sito ↗</a>'
+<p><a href="' . h(sites_url($s)) . '" target="_blank" rel="noopener">Apri il sito ↗</a>'
                 . ' · <a href="/files/view?e=' . h(rawurlencode('site:' . $fqdn)) . '">File</a> · <a href="/files/view?e=' . h(rawurlencode('logs:' . $fqdn)) . '">File di log</a>'
                 . ($hasFtp
                     ? ' · <a href="/ftp?site=' . h(urlencode($fqdn)) . '">Account FTP (' . count($ftpAcc) . ')</a>' : '') . '</p>'
@@ -664,6 +696,7 @@ va scaricata solo se serve (per esempio per usare il certificato su un altro ser
 ' . sites_kind_fields($edit[0] ?? $kind, $s['PROXY'] ?? '', $edit[1] ?? $sp) . '
 <div data-kinds="web"><label>PHP <select name="php">' . sites_php_options($s['PHP'] ?? 'no') . '</select></label></div>
 <label>Alias aggiuntivi <input name="aliases" value="' . h($s['ALIASES_EXTRA'] ?? '') . '"></label>
+' . sites_port_field($s['PORT'] ?? '') . '
 <div data-kinds="web"><label>Radice dentro httpdocs (vuota = httpdocs) <input name="docroot" value="' . h($s['DOCROOT'] ?? '') . '" placeholder="es. public" pattern="[A-Za-z0-9._/\-]*"></label>
 <label class="check"><input type="checkbox" name="db" value="1"' . (($s['DB'] ?? '') ? ' checked disabled' : '') . '> Database dedicato</label></div>
 <button class="btn primary">Salva</button></form>
@@ -711,6 +744,9 @@ I moduli PHP sono verificati sulla versione PHP del sito' . (($s['PHP'] ?? 'no')
             $root = $kind === 'web' ? sites_docroot_post() : ($s['DOCROOT'] ?? '');
             if ($root === null) { flash('error', 'Radice non valida: percorso dentro httpdocs, es. public.'); redirect('/sites/view?fqdn=' . urlencode($s['FQDN'])); }
             if ($root !== ($s['DOCROOT'] ?? '')) array_push($args, '--docroot', $root === '' ? '/' : $root);
+            $port = sites_port_post();
+            if ($port === null) { flash('error', 'Porta non ammessa.'); redirect('/sites/view?fqdn=' . urlencode($s['FQDN'])); }
+            if ($port !== (($s['PORT'] ?? '') ?: '0')) array_push($args, '--port', $port);
             $sp = sites_is_proxy($kind) ? sites_spec_post($kind, sites_spec($s['FQDN'])['pins']) : null;
             // In caso di errore quanto scritto torna nel modulo
             if (!sites_apply('Aggiornamento di ' . $s['FQDN'], $args, $sp, $s['FQDN']) && $sp) $_SESSION['site_edit'] = [$s['FQDN'] => [$kind, $sp]];

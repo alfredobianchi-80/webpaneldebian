@@ -48,6 +48,7 @@ case "$action" in
         --php)    chk "$RE_PHP" "${2:-}" "versione PHP"; args+=(--php "$2"); shift ;;
         --alias)  chk "$RE_DOMAIN" "${2:-}" alias; args+=(--alias "$2"); shift ;;
         --proxy)  [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || fail "porta non valida"; args+=(--proxy "$2"); shift ;;
+        --port)   [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || fail "porta non valida"; args+=(--port "$2"); shift ;;
         --docroot) [[ "${2:-}" =~ ^/?[A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*/?$ && ${#2} -le 200 && "/${2:-}/" != */../* ]] \
                      || fail "radice non valida"; args+=(--docroot "$2"); shift ;;
         --kind)   [[ "${2:-}" =~ ^(web|port|reverse|balancer|failover)$ ]] || fail "tipo di sito non valido"; args+=(--kind "$2"); shift ;;
@@ -254,7 +255,9 @@ case "$action" in
         head -c 67108865 >/var/lib/server-setup-update/upload.zip
         [[ $(stat -c %s /var/lib/server-setup-update/upload.zip) -le 67108864 ]] || fail "lo zip supera i 64 MB"
         set -- /var/lib/server-setup-update/upload.zip; sub=upload-check ;;
-      modules-missing|apache-modules) [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      modules-missing|apache-modules|port-list) [[ $# -eq 0 ]] || fail "argomenti errati"; set -- --tsv ;;
+      port-add)        [[ $# -eq 2 && "$1" =~ ^[0-9]{1,5}$ && "$2" =~ ^https?$ ]] || fail "argomenti errati" ;;
+      port-del)        [[ $# -eq 1 && "$1" =~ ^[0-9]{1,5}$ ]] || fail "argomenti errati" ;;
       mod-disable)     [[ $# -eq 2 && "$1" == apache && "$2" =~ ^[a-z0-9_]{1,40}$ ]] || fail "argomenti errati" ;;
       php-params|php-params-reset)
                        [[ $# -eq 1 && "$1" =~ $RE_PHP ]] || fail "argomenti errati" ;;

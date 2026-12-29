@@ -42,6 +42,8 @@ source "$BASE/lib/common.sh"
 source "$BASE/lib/web.sh"
 # shellcheck source=lib/proxy.sh
 source "$BASE/lib/proxy.sh"
+# shellcheck source=lib/ports.sh
+source "$BASE/lib/ports.sh"
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
@@ -126,15 +128,21 @@ htaccess_modules() {
 case "$ACTION" in
   enable)
     [[ -f "$VHOST" ]] || die "Virtual host di $FQDN mancante: rilancia add-site.sh"
+    port="$(site_meta_get "$FQDN" PORT)"
+    [[ -z "$port" ]] || port_check "$port"
     apache_guard "/etc/apache2/sites-enabled/$FQDN.conf"
     a2ensite -q "$FQDN" >/dev/null
+    ports_apply "$FQDN" "$port"
     reload_apache
+    ports_firewall "$FQDN" "$port"
     site_meta_set "$FQDN" ENABLED yes
     ok "Sito $FQDN riattivato" ;;
 
   disable)
     a2dissite -q "$FQDN" >/dev/null 2>&1 || true
+    ports_apply "$FQDN" ""
     reload_apache
+    ports_firewall "$FQDN" ""
     site_meta_set "$FQDN" ENABLED no
     ok "Sito $FQDN sospeso (i file restano in $SITE_DIR)" ;;
 
@@ -259,7 +267,9 @@ case "$ACTION" in
         systemctl reload "php$v-fpm"
       fi
     done
+    ports_apply "$FQDN" ""
     reload_apache
+    ports_firewall "$FQDN" ""
     ok "Virtual host e pool PHP eliminati"
 
     if command -v certbot &>/dev/null && [[ -d "/etc/letsencrypt/live/$FQDN" ]]; then

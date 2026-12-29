@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 29/12/2026 - pannello versione **0.16.0**
+Ultimo aggiornamento: 29/12/2026 - pannello versione **0.17.0**
 
 ---
 
@@ -84,7 +84,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → **0.16.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → **0.17.0**.
 
 ## 6. Decisioni per area
 
@@ -115,7 +115,14 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - **Ripristino di Apache** (dalla 0.16.0, `apache_guard` in `lib/web.sh`): i file modificati sono salvati prima; se la configurazione non è valida
   o Apache non resta attivo dopo il ricaricamento si rimettono quelli di prima. Serve perché `configtest` non vede una porta occupata,
   che al ricaricamento ferma Apache del tutto.
-- Decise per la 0.17.0: porta scelta per sito al posto di 80/443, da un elenco di porte ammesse in Sistema → Apache.
+- **Porte dei siti** (dalla 0.17.0, `lib/ports.sh`; `PORT` nei dati del sito): la porta scelta sostituisce 80 e 443.
+  - Elenco delle porte ammesse in `/etc/server-setup/web-ports` (porta TAB http|https), da Sistema → Apache o `sys-admin.sh port-add|port-del|port-list`.
+  - La porta 80 resta per Let's Encrypt e per il rinvio (302, non 301, perché la porta può cambiare). Lo stesso nome non può avere due siti su porte diverse.
+  - `Listen` e regola ufw («Porta siti N») esistono solo finché un sito attivo usa la porta (`ports_apply`, `ports_firewall`).
+  - Primo virtual host di ogni porta: accesso negato per i nomi sconosciuti (in HTTPS con il certificato autofirmato `porte.invalid`).
+  - HSTS vale per tutte le porte di un nome: con una porta propria si invia `max-age=0`.
+  - Porte rifiutate: sotto 1024, servizi del server, FTP passivo, porte in uscita del sistema, app Docker anche ferme, porte bloccate dai browser.
+  - `docker-admin.sh` rifiuta i file compose che pubblicano una porta dell'elenco: al riavvio il container potrebbe prenderla prima di Apache.
 - **Radice del sito** personalizzabile (`--docroot`), sempre dentro httpdocs; PHP può leggere tutto httpdocs.
 - **Nuovo sito dal pannello**: controllo dei campi prima dell'invio, dati ripresentati in caso di errore
   (tranne la password FTP), dominio scelto da elenco o scritto a mano, utente FTP con accesso completo
@@ -436,3 +443,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.15.6 | Backup di siti, database, app Docker e zone DNS: pianificazione, destinazioni locali, FTP e FTPS, archivio o file singoli, copie da conservare, registro nella pagina Backups, riquadro nella scheda di ogni elemento, avviso in Stato. Nuovi `backup-admin.sh`, `lib/backup.sh`, servizio e timer `server-backup`. DNS: corretto `zone-export`, che toglieva `$ORIGIN` e dava un file non ricaricabile |
 | 0.15.7 | Stato: sistema operativo, processore, pacchetti da aggiornare, data e ora. Colonna «Backups» in Siti web, Database, Docker e DNS, con filtri (nuovi per database e app). File: dimensione delle cartelle. Nuova app Docker: «Avvia subito» non spuntato. Corretto: una destinazione di backup locale in una cartella non ancora esistente non si poteva salvare |
 | 0.16.0 | Tipi di sito con colonna e filtro: Sito WEB, Inoltro Porta, Proxy reverse, Balancer e FailOver. Server collegati con stato, controllo periodico e prova; regole di rewrite; certificati interni autofirmati con impronta. Ripristino automatico di Apache dopo un errore, blocco dei siti che richiamano sé stessi, intestazioni non falsificabili. Backup dei siti con le impostazioni |
+| 0.17.0 | Porta dei siti al posto di 80 e 443, da un elenco di porte ammesse in Sistema → Apache: apertura e chiusura automatica in Apache e nel firewall, rinvio dalla porta 80, filtro «Porta» nell'elenco dei siti. Le app Docker non possono usare queste porte |

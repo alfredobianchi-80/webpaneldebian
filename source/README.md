@@ -40,6 +40,7 @@ linux-server-setup/
     ├── common.sh             funzioni comuni (log, apt, backup, password)
     ├── web.sh                funzioni Apache / PHP / Let's Encrypt
     ├── proxy.sh              tipi di sito: server collegati, regole, stato
+    ├── ports.sh              porte dei siti oltre a 80 e 443
     ├── mail.sh               funzioni DKIM e record DNS della posta
     ├── backup.sh             funzioni dei backup (pianificazione, copie, destinazioni)
     └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
@@ -214,6 +215,7 @@ I dati di ogni sito sono in `/etc/server-setup/sites/<host.dominio>.conf`, letti
 | `--db`        | database e utente MariaDB dedicati, credenziali in `db-credentials.txt` |
 | `--proxy PORTA` | inoltra il sito a un servizio su `127.0.0.1:PORTA` (es. un'app Docker), senza PHP; con `--ssl` diventa HTTPS |
 | `--no-proxy`  | toglie l'inoltro e torna a un sito web |
+| `--port PORTA` | porta del sito al posto di 80 e 443, tra quelle ammesse: vedi «Porte dei siti». `--port 0` torna alle porte normali |
 | `--kind TIPO` | `web`, `port`, `reverse`, `balancer` o `failover`: vedi «Tipi di sito e proxy» |
 | `--docroot PERCORSO` | radice del sito in una sottocartella di httpdocs (es. `public`), creata se manca; deve restare dentro httpdocs. `--docroot /` torna a httpdocs |
 
@@ -275,6 +277,27 @@ sudo bash site-ctl.sh esempio.it app servers --test    # stato dei server e prov
 - Se un server si spegne, le richieste in corso su quel server vanno perse (errore 502); le successive passano agli altri.
 - Se una modifica rende Apache non valido o gli impedisce di ripartire, viene rimessa la configurazione di prima.
 - La configurazione dei proxy è in `/etc/server-setup/sites/<host.dominio>.proxy`.
+
+### Porte dei siti
+
+Un sito può usare una porta propria al posto di 80 e 443, ma solo tra quelle ammesse. L'elenco si gestisce dal pannello, in
+*Sistema → Apache → Porte dei siti*, o da riga di comando:
+
+```bash
+sudo bash sys-admin.sh port-add 8443 https         # ammette la porta 8443, in HTTPS
+sudo bash sys-admin.sh port-list                   # porte ammesse, aperte o chiuse, e siti che le usano
+sudo bash add-site.sh esempio.it app --port 8443 --ssl-self
+sudo bash add-site.sh esempio.it app --port 0      # torna a 80 e 443
+sudo bash sys-admin.sh port-del 8443               # solo se nessun sito la usa
+```
+
+- Ogni porta è HTTP oppure HTTPS per tutti i siti. Quella HTTPS richiede un certificato, quella HTTP non lo ammette.
+- La porta si apre, in Apache e nel firewall, solo finché un sito attivo la usa. Se il server è dietro un router, va inoltrata anche lì.
+- La porta 80 del sito resta per la verifica Let's Encrypt e per rimandare i visitatori alla porta scelta.
+- Un nome sconosciuto su una di queste porte riceve «accesso negato»: né gli altri siti né phpMyAdmin.
+- Non sono ammesse le porte già usate, quelle dei servizi del server (SSH, pannello, Webmin, MariaDB, FTP passivo), quelle delle app Docker,
+  quelle dei collegamenti in uscita (32768-60999) e quelle che i browser non aprono (es. 6000).
+- Le app Docker non possono pubblicare le porte di questo elenco.
 
 ### Database
 
@@ -590,7 +613,7 @@ Funzioni:
 | Sezione | Cosa si può fare |
 |---------|------------------|
 | Stato | sistema operativo, processore, pacchetti da aggiornare (con elenco e quelli di sicurezza in evidenza), data e ora del server; carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
-| Siti web | elenco con filtri (dominio, sito, tipo, PHP, protocollo, stato, dimensione, backup), backup attivi ed esito dell'ultimo, spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, tipo di sito: web, inoltro a una porta locale, reverse, balancer o failover, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio di tipo, versione PHP, radice e alias, server collegati con stato e prova, regole di rewrite, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
+| Siti web | elenco con filtri (dominio, sito, tipo, PHP, protocollo, stato, dimensione, backup), backup attivi ed esito dell'ultimo, spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, porta tra quelle ammesse, tipo di sito: web, inoltro a una porta locale, reverse, balancer o failover, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio di tipo, versione PHP, radice e alias, server collegati con stato e prova, regole di rewrite, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
 | Database | database con filtri, dimensione, sito collegato, backup attivi ed esito dell'ultimo, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
 | Docker | app Compose con filtri, backup attivi ed esito dell'ultimo (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), template da cui partire per una nuova app, container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC, seriale, backup attivi ed esito dell'ultimo; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
@@ -599,7 +622,7 @@ Funzioni:
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, apertura e modifica dei file di testo, download (più elementi o cartelle in zip), decompressione degli archivi, caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
 | Backups | registro delle esecuzioni con filtri, backup impostati, destinazioni (cartella locale, FTP, FTPS); i backup si creano anche dalla scheda di ogni sito, database, app Docker e zona. Vedi «Backup» |
 | Schedulazione | non ancora disponibile: la pagina è solo un segnaposto |
-| Sistema | quattro schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, parametri PHP per versione. **Utenti pannello**: utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
+| Sistema | quattro schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, porte ammesse per i siti, parametri PHP per versione. **Utenti pannello**: utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
 
