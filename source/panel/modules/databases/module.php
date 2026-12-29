@@ -86,14 +86,14 @@ return [
     ],
     'routes' => [
         'GET /db' => function () {
-            $rows = '';
-            foreach (db_list() as $d) {
-                $rows .= '<tr><td><a href="/db/view?name=' . h(urlencode($d['name'])) . '"><b>' . h($d['name']) . '</b></a></td>'
+            $rows = ''; $dbs = db_list();
+            foreach ($dbs as $d) {
+                $rows .= '<tr' . filter_row(['nome' => $d['name'], 'sito' => $d['site'] !== '' ? $d['site'] : '-', 'dim' => $d['mb']] + bk_col_values('db', $d['name'])) . '><td><a href="/db/view?name=' . h(urlencode($d['name'])) . '"><b>' . h($d['name']) . '</b></a></td>'
                     . '<td>' . h($d['mb']) . ' MB</td><td>' . h($d['tables']) . '</td><td>'
                     . ($d['site'] !== '' ? '<a href="/sites/view?fqdn=' . h(urlencode($d['site'])) . '">' . h($d['site']) . '</a>' : '<span class="muted">indipendente</span>')
-                    . '</td></tr>';
+                    . '</td>' . bk_col('db', $d['name']) . '</tr>';
             }
-            if ($rows === '') $rows = '<tr><td colspan="4" class="muted">Nessun database.</td></tr>';
+            if ($rows === '') $rows = '<tr><td colspan="5" class="muted">Nessun database.</td></tr>';
             $urows = '';
             foreach (db_users() as $u => $x) {
                 $links = implode(' ', array_map(fn($d) => '<a href="/db/view?name=' . h(urlencode($d)) . '">' . h($d) . '</a>', $x['dbs']));
@@ -116,7 +116,12 @@ return [
             page('Database', '<p>' . db_pma_link() . '</p>
 <div class="grid2 wide-left">
 <section class="card"><h2>Database</h2>
-<table><tr><th>Nome</th><th>Dimensione</th><th>Tabelle</th><th>Sito</th></tr>' . $rows . '</table>
+' . ($dbs ? filter_bar('db-table', [
+                ['key' => 'nome', 'label' => 'Nome', 'type' => 'text'],
+                ['key' => 'sito', 'label' => 'Sito', 'type' => 'multi', 'options' => filter_options(array_map(fn($d) => $d['site'] !== '' ? $d['site'] : '-', $dbs), ['-' => 'indipendente'])],
+                ['key' => 'dim', 'label' => 'Dimensione (MB)', 'type' => 'range'],
+                ...bk_col_filters(),
+            ]) : '') . '<table id="db-table"><tr><th>Nome</th><th>Dimensione</th><th>Tabelle</th><th>Sito</th>' . bk_col_head() . '</tr>' . $rows . '</table>
 <p class="muted">I database di sistema, della posta, dell\'FTP e del DNS non sono mostrati.</p></section>' . only('/db/add', '
 <section class="card"><h2>Nuovo database</h2>
 <form method="post" action="/db/add" data-busy>' . csrf_field() . '

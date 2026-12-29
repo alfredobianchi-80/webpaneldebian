@@ -188,7 +188,7 @@ return [
                     'proto' => sites_ssl($s),
                     'stato' => ($s['ENABLED'] ?? 'yes') === 'yes' ? 'on' : 'off',
                     'dim' => $d === null ? '' : (string)($d[0] + $d[1]),
-                ]);
+                ] + bk_col_values('site', $s['FQDN']));
                 $space = $d === null ? '<td colspan="3" class="muted">—</td>'
                     : '<td class="num">' . h(sites_bytes($d[0])) . '</td><td class="num">' . h(sites_bytes($d[1])) . '</td><td class="num"><b>' . h(sites_bytes($d[0] + $d[1])) . '</b></td>';
                 $url = (sites_ssl($s) !== 'no' ? 'https://' : 'http://') . $s['FQDN'];
@@ -199,10 +199,11 @@ return [
                     . $space
                     . (($dbb = sites_db_bytes($s, $dbs)) === null ? '<td class="num muted">—</td>'
                         : '<td class="num">' . h(sites_bytes($dbb)) . '<br><small class="muted">' . h(str_replace(' ', ', ', $s['DB'])) . '</small></td>')
+                    . bk_col('site', $s['FQDN'])
                     . '<td>' . badge(($s['ENABLED'] ?? 'yes') === 'yes') . '</td>'
                     . '<td><a href="' . h($url) . '" target="_blank" rel="noopener">apri ↗</a></td></tr>';
             }
-            if ($rows === '') $rows = '<tr><td colspan="9" class="muted">Nessun sito.' . (can_route('GET /sites/new') ? ' Creane uno con il pulsante qui sopra.' : '') . '</td></tr>';
+            if ($rows === '') $rows = '<tr><td colspan="10" class="muted">Nessun sito.' . (can_route('GET /sites/new') ? ' Creane uno con il pulsante qui sopra.' : '') . '</td></tr>';
             page('Siti web', (can_route('GET /sites/new') ? '<p><a class="btn primary" href="/sites/new">+ Nuovo sito</a></p>' : '') . '
 <section class="card">' . ($all ? filter_bar('sites-table', [
                 ['key' => 'dominio', 'label' => 'Dominio', 'type' => 'multi', 'options' => filter_options($fv['dominio'] ?? [])],
@@ -211,8 +212,9 @@ return [
                 ['key' => 'proto', 'label' => 'Protocollo', 'type' => 'multi', 'options' => ['yes' => 'HTTPS Let\'s Encrypt', 'self' => 'HTTPS autofirmato', 'no' => 'solo HTTP']],
                 ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'sospeso']],
                 ['key' => 'dim', 'label' => 'Dimensione totale (MB)', 'type' => 'range', 'unit' => 1048576],
+                ...bk_col_filters(),
             ]) : '') . '<table id="sites-table"><tr><th>Sito</th><th>PHP</th><th>Protocollo</th>
-<th class="num" title="httpdocs">Sito</th><th class="num" title="logs">Log</th><th class="num">Totale</th><th class="num" title="database del sito">Database</th><th>Stato</th><th></th></tr>'
+<th class="num" title="httpdocs">Sito</th><th class="num" title="logs">Log</th><th class="num">Totale</th><th class="num" title="database del sito">Database</th>' . bk_col_head() . '<th>Stato</th><th></th></tr>'
                 . $rows . '</table>
 <p class="muted">Spazio su disco: «Sito» è la cartella httpdocs, «Log» la cartella logs, «Totale» la loro somma.
 «Database» è la dimensione dei database del sito (dati e indici, letta ora da MariaDB) e non è compresa nel totale. Sito e log calcolati '

@@ -125,7 +125,7 @@ case "$cmd" in
         host=""; port=0; F[user]=""; F[password]=""
         path="$(local_path "$path")" || exit 1
         # Se il disco non è montato la copia finirebbe sul disco di sistema: lo ricordo per controllarlo
-        mount="$(findmnt -no TARGET --target "$path")" ;;
+        mount="$(findmnt -no TARGET --target "$(_existing "$path")")" ;;
       ftp|ftps|ftpsi)
         [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ || "$host" =~ ^[0-9a-fA-F:]{2,39}$ ]] || die "Server non valido: $host"
         if [[ -z "$port" ]]; then if [[ $type == ftpsi ]]; then port=990; else port=21; fi; fi

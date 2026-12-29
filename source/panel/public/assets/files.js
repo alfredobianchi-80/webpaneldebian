@@ -239,6 +239,43 @@
     window.addEventListener('beforeunload', function (e) { if (busy) e.preventDefault(); });
   }
 
+  // ----------------------------------------- dimensione delle cartelle ----
+  var calc = all('.fm-calc', table), total = document.getElementById('fm-total');
+  function sizeUrl(p) { return '/files/sizes?e=' + encodeURIComponent(total.getAttribute('data-e')) + '&p=' + p; }
+  function setSize(s, v) {
+    var td = s.parentNode, tr = td.closest('tr');
+    td.textContent = v.t; td.title = v.b.toLocaleString('it-IT') + ' byte';
+    tr.setAttribute('data-s-dim', v.b); tr.setAttribute('data-f-dim', v.b);
+  }
+  function resized() {   // ordine e filtri tengono conto delle dimensioni appena arrivate
+    if (cur.k === 'dim') sortBy(cur.k, cur.d, false);
+    if (bar) bar.dispatchEvent(new Event('change'));
+  }
+  function askSize(s) {   // calcolo non finito in tempo: si chiede per la singola cartella, con un limite più alto
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn small'; b.textContent = 'Calcola'; b.title = 'Cartella con molti file: il calcolo può richiedere fino a un minuto';
+    b.addEventListener('click', function () {
+      var here = total.getAttribute('data-p');
+      s.textContent = '…';
+      fetch(sizeUrl((here ? here + '%2F' : '') + s.getAttribute('data-size')) + '&una=1', {credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d.ok && d.total) { setSize(s, d.total); resized(); } else s.textContent = 'troppo grande'; })
+        .catch(function () { s.textContent = '—'; });
+    });
+    s.textContent = ''; s.appendChild(b);
+  }
+  if (total) {
+    fetch(sizeUrl(total.getAttribute('data-p')), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) throw new Error();
+        calc.forEach(function (s) { var v = d.sizes[s.getAttribute('data-size')]; if (v) setSize(s, v); else askSize(s); });
+        if (d.total) { total.textContent = 'Dimensione di questa cartella, sottocartelle comprese: ' + d.total.t + '.'; total.hidden = false; }
+        resized();
+      })
+      .catch(function () { calc.forEach(function (s) { s.textContent = '—'; }); });
+  }
+
   // Editor (editor.js). Clic sul nome = Apri; con Ctrl, Maiusc o il tasto centrale il collegamento apre una nuova scheda
   table.addEventListener('click', function (e) {
     var a = e.target.closest('a[data-open]');

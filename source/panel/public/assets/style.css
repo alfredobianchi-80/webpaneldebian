@@ -212,3 +212,14 @@ label.check input[type=radio] { width: auto; margin: 0; }
 .badge.err { background: var(--errbg); color: var(--err); }
 .bk-new { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .bk-new label { margin: 0; min-width: 320px; }
+/* Stato: informazioni sul server */
+.dash-info dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 24px; margin: 0; }
+.dash-info dt { color: var(--muted); font-size: 13px; }
+.dash-info dd { margin: 2px 0 0; font-weight: 600; }
+.dash-info dd small { font-weight: 400; }
+.dash-info .dash-pkgs { font-weight: 400; margin-top: 4px; font-size: 13px; }
+.dash-pkgs summary { cursor: pointer; color: var(--accent); }
+.dash-pkgs div { max-height: 260px; overflow: auto; }
+.dash-pkgs td { word-break: break-all; }
+#dash-clock { font-variant-numeric: tabular-nums; }
+.fm-calc { color: var(--muted); }

@@ -16,6 +16,7 @@
 #   elements                                elenco degli elementi
 #   list   <elemento> <cartella> [max] [testo]   contenuto (campi separati da NUL)
 #   dirs   <elemento> <cartella>            sottocartelle (separate da NUL)
+#   sizes  <elemento> <cartella> <all|one>  dimensione delle sottocartelle, o solo della cartella (al massimo 15 e 50 secondi)
 #   count  <elemento> <cartella> <nomi...>  numero di file, cartelle e byte
 #   get    <elemento> <cartella> <nome>     dimensione (prima riga) e contenuto
 #   zip    <elemento> <cartella> <nomi...>  "zip" (prima riga) e archivio
@@ -229,6 +230,7 @@ want() { [[ $# -ge 3 && $1 -ge $2 && $1 -le $3 ]] || die "Argomenti errati per $
 case "$cmd" in
   list)          want $# 1 3; set -- "$1" "${2:-5000}" "${3:-}" ;;
   dirs)          want $# 1 1 ;;
+  sizes)         want $# 2 2; [[ "$2" =~ ^(all|one)$ ]] || die "Argomenti errati" ;;
   get)           want $# 2 2 ;;
   count|zip)     want $# 2 5001 ;;
   mkdir)         want $# 2 2 ;;
@@ -245,7 +247,7 @@ case "$cmd" in
   write)         want $# 4 4; [[ "$3" =~ ^([0-9a-f]{64}|force)$ ]] || die "Argomenti errati" ;;
   *) die "Comando sconosciuto: $cmd" ;;
 esac
-if [[ $KIND == logs && ! "$cmd" =~ ^(list|dirs|count|get|zip|read)$ ]]; then die "I log sono in sola lettura"; fi
+if [[ $KIND == logs && ! "$cmd" =~ ^(list|dirs|sizes|count|get|zip|read)$ ]]; then die "I log sono in sola lettura"; fi
 # L'errore è già stato scritto dall'ambiente isolato
 trap - ERR
 rc=0; box "$cmd" "$@" || rc=$?

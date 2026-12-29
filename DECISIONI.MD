@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 27/12/2026 - pannello versione **0.15.6**
+Ultimo aggiornamento: 29/12/2026 - pannello versione **0.15.7**
 
 ---
 
@@ -84,7 +84,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → **0.15.6** (indicata dall'utente).
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → **0.15.7** (indicata dall'utente).
 
 ## 6. Decisioni per area
 
@@ -229,6 +229,8 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   - Il salvataggio riscrive il contenuto senza sostituire il file: restano proprietario, permessi, ACL e bind mount dei container.
   - Impronta SHA-256 del file aperto: se sul server è cambiato, si chiede prima di sovrascrivere.
   - «Salva» chiude la finestra; Ctrl+S salva e la lascia aperta. Permessi: `files.download` per aprire, `files.manage` per salvare.
+- **Dimensione delle cartelle** (dalla 0.15.7): calcolata a pagina già aperta (`sizes`, `du -b`), al massimo 15 secondi; oltre, pulsante
+  «Calcola» per la singola cartella (50 secondi). Non viene conservata.
 - Da valutare in seguito: permessi, volumi Docker con nome.
 
 ### Pannello: voce Sistema
@@ -318,12 +320,21 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 - Backup e aggiornamento del pannello non si sovrappongono (controllo in `job-start` dell'helper, in `install-panel.sh` e nel servizio).
 - Autorizzazione `backups.manage` non assegnabile: decide che cosa root copia e dove. Solo amministratori.
 - `date -d "GIORNO 12:00 +1 day"` legge `+1` come fuso orario: per i giorni usare i secondi.
+- **Colonna «Backups»** (dalla 0.15.7) negli elenchi di siti, database, app e zone, con `bk_col()` e simili: «Sì (n)» conta i backup attivi,
+  «Disattivati (n)» se ce ne sono ma nessuno è attivo (o l'elemento è sospeso), poi esito e data dell'ultima esecuzione fra tutti. Filtri
+  «Backups» e «Ultimo backup», tranne nelle zone DNS, che non hanno filtri. La vede solo chi può aprire «Backup impostati».
 
 ### Pannello: regole per il codice (dalla 0.11.3)
 - Ogni nuova pagina o azione va dichiarata in `access`; i moduli scritti a mano si racchiudono in `only('/azione', ...)`.
 - `open_basedir` vieta al pannello di vedere `/usr/bin` e `/dev`: non controllare i programmi con `is_executable()` e in
   `proc_open` usare `['null']`, non il file `/dev/null`. Eseguire i programmi invece è permesso.
 - Ogni `<script>` nella pagina deve avere `nonce="' . csp_nonce() . '"`, altrimenti il browser lo blocca senza avvisi.
+
+### Pannello: pagina Stato
+- Riquadro in cima (dalla 0.15.7, `sys-admin.sh overview`): sistema operativo, processore, pacchetti da aggiornare, data e ora.
+  - Pacchetti: simulazione di `apt-get dist-upgrade` sugli elenchi già scaricati, senza collegarsi; risultato conservato in
+    `/run/server-setup-updates` finché non cambiano elenchi o pacchetti. Il pannello non installa aggiornamenti.
+  - L'ora è quella del server, con il suo fuso, e avanza nella pagina; indica se è sincronizzata.
 
 ### Interfaccia
 - Barra del menu sempre visibile in alto.
@@ -409,3 +420,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.15.4 | «Utenti pannello» è una scheda di Sistema; nuove voci Backups e Schedulazione (segnaposto). File: «Decomprimi» per gli archivi già sul server e «Apri» per vedere e modificare i file di testo, con sintassi colorata e finestra disancorabile. Docker: template delle app con versioni, categorie e filtri |
 | 0.15.5 | Pagina Docker divisa nelle schede Docker e Template. Nuova app: scegliendo di scrivere il file a mano il campo del file compose torna al valore iniziale. File: il clic sul nome apre il file invece di scaricarlo |
 | 0.15.6 | Backup di siti, database, app Docker e zone DNS: pianificazione, destinazioni locali, FTP e FTPS, archivio o file singoli, copie da conservare, registro nella pagina Backups, riquadro nella scheda di ogni elemento, avviso in Stato. Nuovi `backup-admin.sh`, `lib/backup.sh`, servizio e timer `server-backup`. DNS: corretto `zone-export`, che toglieva `$ORIGIN` e dava un file non ricaricabile |
+| 0.15.7 | Stato: sistema operativo, processore, pacchetti da aggiornare, data e ora. Colonna «Backups» in Siti web, Database, Docker e DNS, con filtri (nuovi per database e app). File: dimensione delle cartelle. Nuova app Docker: «Avvia subito» non spuntato. Corretto: una destinazione di backup locale in una cartella non ancora esistente non si poteva salvare |

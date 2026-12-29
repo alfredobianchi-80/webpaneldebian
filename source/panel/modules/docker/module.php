@@ -147,9 +147,10 @@ return [
                 $state = $a['total'] === 0 ? '<span class="badge off">non avviata</span>'
                     : ($a['run'] === $a['total'] ? '<span class="badge ok">attiva</span>'
                     : ($a['run'] === 0 ? '<span class="badge off">ferma</span>' : '<span class="badge">parziale</span>'));
-                $arows .= '<tr><td><a href="/docker/app?name=' . h(urlencode($a['name'])) . '"><b>' . h($a['name']) . '</b></a></td>'
+                $fstate = $a['total'] === 0 ? 'new' : ($a['run'] === $a['total'] ? 'on' : ($a['run'] === 0 ? 'off' : 'part'));
+                $arows .= '<tr' . filter_row(['app' => $a['name'], 'stato' => $fstate] + bk_col_values('docker', $a['name'])) . '><td><a href="/docker/app?name=' . h(urlencode($a['name'])) . '"><b>' . h($a['name']) . '</b></a></td>'
                     . '<td>' . $state . ' <small class="muted">' . $a['run'] . '/' . $a['total'] . '</small></td>'
-                    . '<td>' . (dk_port_links($a['ports']) ?: '<span class="muted">—</span>') . '</td><td class="actions">'
+                    . '<td>' . (dk_port_links($a['ports']) ?: '<span class="muted">—</span>') . '</td>' . bk_col('docker', $a['name']) . '<td class="actions">'
                     . ($a['run'] > 0
                         ? button_form('/docker/app-do', $f + ['do' => 'restart'], 'Riavvia', 'small')
                           . button_form('/docker/app-do', $f + ['do' => 'stop'], 'Ferma', 'small warn', 'Fermare ' . $a['name'] . '?')
@@ -157,7 +158,7 @@ return [
                     . button_form('/docker/app-do', $f + ['do' => 'update'], 'Aggiorna', 'small', 'Scaricare le nuove immagini e ricreare i container di ' . $a['name'] . '?')
                     . '</td></tr>';
             }
-            if ($arows === '') $arows = '<tr><td colspan="4" class="muted">Nessuna app.</td></tr>';
+            if ($arows === '') $arows = '<tr><td colspan="5" class="muted">Nessuna app.</td></tr>';
             $irows = '';
             foreach (helper_rows(['docker', 'images']) as $r) {
                 $irows .= '<tr><td>' . h($r[0]) . '</td><td>' . h($r[2] ?? '') . '</td><td class="muted">' . h($r[3] ?? '') . '</td></tr>';
@@ -165,12 +166,16 @@ return [
             if ($irows === '') $irows = '<tr><td colspan="3" class="muted">Nessuna immagine.</td></tr>';
             $local = (server_info()['docker_local'] ?? 'yes') === 'yes';
             // Valori della creazione non riuscita, da correggere e rinviare
-            $draft = ($_SESSION['docker_draft'] ?? []) + ['name' => '', 'compose' => '', 'up' => true];
+            $draft = ($_SESSION['docker_draft'] ?? []) + ['name' => '', 'compose' => '', 'up' => false];
             unset($_SESSION['docker_draft']);
             page('Docker', dk_tabs('/docker') . '
 <div class="grid2 wide-left">
 <section class="card"><h2>App</h2>
-<table><tr><th>App</th><th>Stato</th><th>Porte</th><th></th></tr>' . $arows . '</table>'
+' . ($apps ? filter_bar('dk-apps', [
+                ['key' => 'app', 'label' => 'App', 'type' => 'text', 'placeholder' => 'es. gitea'],
+                ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attiva', 'part' => 'parziale', 'off' => 'ferma', 'new' => 'non avviata']],
+                ...bk_col_filters(),
+            ]) : '') . '<table id="dk-apps"><tr><th>App</th><th>Stato</th><th>Porte</th>' . bk_col_head() . '<th></th></tr>' . $arows . '</table>'
                 . ($local && can_route('GET /sites/new') ? '<p class="muted">Le porte dei container sono raggiungibili solo da questo server (<code>127.0.0.1</code>). '
                     . 'Per renderle accessibili usa «pubblica»: crea un sito, anche con HTTPS, che inoltra alla porta.</p>' : '') . '</section>' . only('/docker/app-add', '
 <section class="card"><h2>Nuova app</h2>
@@ -178,7 +183,7 @@ return [
 <label>Nome <input name="name" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required placeholder="es. gitea" value="' . h($draft['name']) . '"></label>
 ' . tpl_select() . '
 <label>File compose <textarea name="compose" id="dk-compose" rows="12" spellcheck="false" required placeholder="' . h(DOCKER_EXAMPLE) . '">' . h($draft['compose']) . '</textarea></label>
-<label class="check"><input type="checkbox" name="up" value="1" data-default' . ($draft['up'] ? ' checked' : '') . '> Avvia subito (scarica le immagini)</label>
+<label class="check"><input type="checkbox" name="up" value="1"' . ($draft['up'] ? ' checked' : '') . '> Avvia subito (scarica le immagini)</label>
 <div class="buttons"><button class="btn primary">Crea</button> <button type="button" class="btn" data-clear>Svuota valori</button></div></form></section>' . asset_script('templates.js')) . '</div>
 <section class="card"><h2>Container</h2>' . dk_ct_table(dk_with_stats(dk_containers()), '') . '</section>
 <section class="card"><h2>Immagini</h2>

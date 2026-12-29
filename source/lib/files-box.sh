@@ -190,6 +190,11 @@ case "$cmd" in
     enter "$1"
     { find . -mindepth 1 -maxdepth 1 -type d ! -name '.caricamento-*' -printf '%f\0' 2>/dev/null || true; } | sort -z -f | head -z -n 2000 ;;
 
+  sizes)  # sizes <cartella> <all|one>: "byte<TAB>nome" chiusi da NUL, per le sottocartelle (all) e per la cartella stessa (".")
+    enter "$1"
+    # Allo scadere del tempo restano le cartelle già calcolate; un file sparito nel frattempo non è un errore
+    if [[ "$2" == all ]]; then timeout 15 du -b0 -d1 . 2>/dev/null || true
+    else timeout 50 du -b0 -d0 . 2>/dev/null || true; fi ;;
   count)  # count <cartella> <nomi...>: file, cartelle, byte
     enter "$1"; shift
     for n in "$@"; do have "$n"; done

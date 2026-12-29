@@ -5,6 +5,8 @@
 # Uso: sudo ./sys-admin.sh <azione> [argomenti]
 #
 # Azioni:
+#   overview                  sistema operativo, processore, data e ora, pacchetti da
+#                             aggiornare (dagli elenchi di apt già scaricati)
 #   panel-source              cartella da cui è stato installato il pannello,
 #                             versione disponibile e se si può aggiornare da lì
 #   panel-update              aggiorna il pannello rilanciando
@@ -66,6 +68,23 @@ declare -A STEP_NAME=([02]="web, PHP e database" [03]="posta" [04]="FTP" [05]="D
 # Cartella dei nuovi file nell'area di prova (quella con panel/install-panel.sh)
 staged_base() { cat "$UPD_DIR/base" 2>/dev/null || true; }
 RE_PKG='^(php[0-9]\.[0-9]+-[a-z0-9][a-z0-9.+-]{0,40}|libapache2-mod-[a-z0-9][a-z0-9.+-]{0,40})$'
+
+# Pacchetti da aggiornare, dagli elenchi già scaricati (non si collega ai server).
+# Righe: updates <n> <n di sicurezza>; pkg <nome> <installata> <nuova> <yes|no>
+# La simulazione di apt richiede qualche secondo: il risultato vale finché non cambiano elenchi o pacchetti.
+updates_list() {
+  local cache=/run/server-setup-updates key out
+  key="$({ stat -c '%n %Y' /var/lib/dpkg/status /var/lib/apt/lists /var/lib/apt/lists/*Release /etc/apt/preferences /etc/apt/preferences.d \
+         /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)"
+  if [[ -f "$cache" && "$(head -n1 "$cache")" == "$key" ]]; then tail -n +2 "$cache"; return; fi
+  compgen -G '/var/lib/apt/lists/*Release' >/dev/null || { echo "updates_error"; return; }
+  out="$(LC_ALL=C timeout 60 apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null)" || { echo "updates_error"; return; }
+  # Inst nome [installata] (nuova Origine:versione/suite [arch]); senza [installata] è un pacchetto nuovo
+  out="$(awk '$1=="Inst" && $3 ~ /^\[/ {o=$3; v=$4; gsub(/[][]/,"",o); sub(/^\(/,"",v); s=($0 ~ /Debian-Security/ ? "yes" : "no")
+      n++; if(s=="yes") c++; l=l "pkg\t" $2 "\t" o "\t" v "\t" s "\n"} END{printf "updates\t%d\t%d\n%s", n, c, l}' <<<"$out")"
+  (umask 077; printf '%s\n%s\n' "$key" "$out" >"$cache.$$" && mv -f "$cache.$$" "$cache") || true
+  printf '%s\n' "$out"
+}
 
 # Controlla la cartella sorgente: stampa il motivo se non è utilizzabile
 source_problem() {
@@ -201,6 +220,22 @@ php_params_apply() {  # php_params_apply <versione> <nuovo file, vuoto = elimina
 }
 
 case "$cmd" in
+  overview)
+    ( # shellcheck source=/dev/null
+      . /etc/os-release; printf 'os\t%s\n' "${PRETTY_NAME:-Linux}" )
+    printf 'os_version\t%s\n' "$(cat /etc/debian_version 2>/dev/null || true)"
+    printf 'kernel\t%s\n' "$(uname -r)"
+    printf 'arch\t%s\n' "$(uname -m)"
+    LC_ALL=C lscpu 2>/dev/null | awk -F': *' '
+      $1=="Model name" && !m {m=$2} $1 ~ /^ *Core\(s\) per (socket|cluster)$/ {c=$2} $1 ~ /^ *(Socket|Cluster)\(s\)$/ {s=$2} $1=="CPU(s)" {t=$2}
+      END {printf "cpu\t%s\ncores\t%d\nthreads\t%d\n", m, (c*s ? c*s : t), t}' || true
+    printf 'time\t%s\n' "$(date +%s)"
+    printf 'offset\t%s\n' "$(date +%z)"
+    printf 'tz\t%s\n' "$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || date +%Z)"
+    printf 'ntp\t%s\n' "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)"
+    printf 'lists\t%s\n' "$({ stat -c %Y /var/lib/apt/lists /var/lib/apt/lists/partial /var/lib/apt/periodic/update-success-stamp 2>/dev/null || true; } | sort -n | tail -n1)"
+    updates_list ;;
+
   panel-source)
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
     prob="$(source_problem "$src")"

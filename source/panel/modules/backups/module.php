@@ -133,6 +133,45 @@ function bk_job_when(array $j): string {
     return h(bk_sched($j)) . ($j['next'] !== '' ? '<br><small>prossimo: ' . h(bk_date($j['next'])) . '</small>' : '');
 }
 
+// Colonna «Backups» negli elenchi di siti, database, app e zone
+const BK_SET = ['si' => 'sì', 'off' => 'solo disattivati', 'no' => 'no'];
+/** Backup di un elemento: attivi, impostati, ultima esecuzione ('' = mai) e suo esito */
+function bk_summary(string $kind, string $name): array {
+    static $all = null;
+    if ($all === null) {
+        $all = [];
+        foreach (can_route('GET /backups/jobs') ? bk_jobs() : [] as $j) {
+            $s = &$all[$j['kind'] . ':' . $j['element']];
+            $s ??= ['on' => 0, 'total' => 0, 'last' => '', 'status' => ''];
+            $s['total']++;
+            if ($j['active'] === '1' && $j['on'] === '1') $s['on']++;
+            if ($j['last'] !== '' && $j['last'] >= $s['last']) { $s['last'] = $j['last']; $s['status'] = $j['status']; }
+            unset($s);
+        }
+    }
+    return $all["$kind:$name"] ?? ['on' => 0, 'total' => 0, 'last' => '', 'status' => ''];
+}
+function bk_col_head(): string { return can_route('GET /backups/jobs') ? '<th>Backups</th>' : ''; }
+function bk_col(string $kind, string $name): string {
+    if (!can_route('GET /backups/jobs')) return '';
+    $s = bk_summary($kind, $name);
+    if ($s['total'] === 0) return '<td class="muted">No</td>';
+    return '<td><a href="' . h(bk_element_url($kind, $name)) . '#backup">' . ($s['on'] > 0 ? 'Sì (' . $s['on'] . ')' : 'Disattivati (' . $s['total'] . ')') . '</a><br>'
+        . bk_badge($s['status']) . ($s['last'] !== '' ? '<br><small class="nowrap">' . h(bk_date($s['last'])) . '</small>' : '') . '</td>';
+}
+/** Valori della riga per i filtri di bk_col_filters() */
+function bk_col_values(string $kind, string $name): array {
+    if (!can_route('GET /backups/jobs')) return [];
+    $s = bk_summary($kind, $name);
+    return ['backup' => $s['on'] > 0 ? 'si' : ($s['total'] > 0 ? 'off' : 'no'), 'esito' => $s['total'] === 0 ? '' : ($s['status'] ?: 'none')];
+}
+function bk_col_filters(): array {
+    return can_route('GET /backups/jobs') ? [
+        ['key' => 'backup', 'label' => 'Backups', 'type' => 'multi', 'options' => BK_SET],
+        ['key' => 'esito', 'label' => 'Ultimo backup', 'type' => 'multi', 'options' => BK_STATUS + ['none' => 'mai eseguito']],
+    ] : [];
+}
+
 /** Riquadro «Backup» nella scheda di un sito, database, app o zona */
 function bk_card(string $kind, string $name): string {
     if (!can_route('GET /backups/jobs')) return '';

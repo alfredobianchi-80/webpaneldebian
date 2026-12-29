@@ -381,7 +381,7 @@ case "$action" in
     # NUL. Dopo la prima riga, per upload-chunk e write, seguono i dati.
     [[ $# -ge 1 && $# -le 2 ]] || fail "argomenti errati"
     if [[ "$1" == elements ]]; then [[ $# -eq 1 ]] || fail "argomenti errati"; exec bash "$SETUP_DIR/file-admin.sh" elements; fi
-    [[ "$1" =~ ^(list|dirs|count|get|zip|mkdir|rename|mv|rm|upload-start|upload-chunk|upload-finish|upload-abort|extract|unpack|read|write)$ ]] \
+    [[ "$1" =~ ^(list|dirs|sizes|count|get|zip|mkdir|rename|mv|rm|upload-start|upload-chunk|upload-finish|upload-abort|extract|unpack|read|write)$ ]] \
       || fail "comando file non ammesso: $1"
     [[ $# -eq 2 && "$2" =~ ^(site|logs|docker|ftp):[a-z0-9][a-z0-9._-]{0,252}$ ]] || fail "elemento non valido"
     IFS= read -r line || fail "argomenti mancanti"
@@ -457,6 +457,9 @@ case "$action" in
       fail "$svc non è attivo"
     fi ;;
 
+  overview)
+    [[ $# -eq 0 ]] || fail "argomenti errati"
+    exec bash "$SETUP_DIR/sys-admin.sh" overview ;;
   disk-usage)
     # Spazio dei dischi per la dashboard. Eseguito come root: il pannello ha
     # open_basedir e non può leggere /, /home/web e /var/vmail da solo.

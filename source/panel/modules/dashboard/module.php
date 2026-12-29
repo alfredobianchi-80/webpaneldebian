@@ -17,6 +17,54 @@ const DASH_STOP_WARN = ['mariadb' => 'Siti, posta, FTP e DNS che usano il databa
                         'postfix' => 'La posta non verrà più ricevuta né inviata.', 'dovecot' => 'Le caselle non saranno raggiungibili.',
                         'pdns' => 'I domini gestiti da questo server non verranno più risolti.', 'docker' => 'Tutti i container verranno fermati.'];
 
+/** Riquadro in cima alla pagina: sistema operativo, processore, aggiornamenti, data e ora (sys-admin.sh overview) */
+function dash_overview(): string {
+    $i = []; $pkgs = [];
+    foreach (helper_rows(['overview']) as $r) {
+        if ($r[0] === 'pkg') $pkgs[] = array_pad($r, 5, ''); else $i[$r[0]] = $r;
+    }
+    if (!isset($i['os'])) return '';
+    $v = fn(string $k) => $i[$k][1] ?? '';
+    $cores = (int)$v('cores'); $threads = (int)$v('threads');
+    $cpu = h($v('cpu') !== '' ? $v('cpu') : 'modello non disponibile') . '<br><small class="muted">' . ($cores === 1 ? '1 core' : $cores . ' core')
+        . ($threads !== $cores ? ', ' . $threads . ' thread' : '') . ', ' . h($v('arch')) . '</small>';
+    // Data e ora con il fuso del server, che può essere diverso da quello del browser
+    preg_match('/^([+-])(\d\d)(\d\d)$/', $v('offset'), $m);
+    $off = $m ? ($m[1] === '-' ? -1 : 1) * ((int)$m[2] * 3600 + (int)$m[3] * 60) : 0;
+    $local = (int)$v('time') + $off;
+    $clock = '<span id="dash-clock" data-t="' . $local . '">' . gmdate('d/m/Y H:i:s', $local) . '</span><br><small class="muted">' . h($v('tz'))
+        . (['yes' => ', sincronizzata', 'no' => ', <b>non sincronizzata</b>'][$v('ntp')] ?? '') . '</small>';
+    $lists = (int)$v('lists');
+    $note = $lists ? '<br><small class="muted">elenco dei pacchetti del ' . gmdate('d/m/Y H:i', $lists + $off) . (time() - $lists > 7 * 86400 ? ': <b>da aggiornare</b> con apt update' : '') . '</small>' : '';
+    if (!isset($i['updates'])) {
+        $upd = '<span class="muted">non disponibile: esegui apt update sul server</span>';
+    } elseif (($n = (int)$i['updates'][1]) === 0) {
+        $upd = '<span class="badge ok">nessuno</span>' . $note;
+    } else {
+        $sec = (int)($i['updates'][2] ?? 0);
+        usort($pkgs, fn($a, $b) => ($b[4] <=> $a[4]) ?: strcmp($a[1], $b[1]));   // prima quelli di sicurezza
+        $rows = '';
+        foreach ($pkgs as $p) $rows .= '<tr><td>' . h($p[1]) . ($p[4] === 'yes' ? ' <span class="badge err">sicurezza</span>' : '') . '</td><td>' . h($p[2]) . '</td><td>' . h($p[3]) . '</td></tr>';
+        $upd = '<span class="badge off">' . ($n === 1 ? '1 pacchetto' : $n . ' pacchetti') . '</span>' . ($sec ? ' <span class="badge err">' . $sec . ' di sicurezza</span>' : '') . $note
+            . '<details class="dash-pkgs"><summary>Elenco</summary><div><table><tr><th>Pacchetto</th><th>Installata</th><th>Nuova</th></tr>' . $rows . '</table></div></details>';
+    }
+    return '<section class="card dash-info"><dl>
+<div><dt>Sistema operativo</dt><dd>' . h($v('os')) . ($v('os_version') !== '' ? ' <small>(' . h($v('os_version')) . ')</small>' : '') . '<br><small class="muted">kernel ' . h($v('kernel')) . '</small></dd></div>
+<div><dt>Processore</dt><dd>' . $cpu . '</dd></div>
+<div><dt>Pacchetti da aggiornare</dt><dd>' . $upd . '</dd></div>
+<div><dt>Data e ora di sistema</dt><dd>' . $clock . '</dd></div></dl></section>
+<script nonce="' . csp_nonce() . '">
+(function () {
+  var c = document.getElementById("dash-clock"), t = parseInt(c.getAttribute("data-t"), 10) * 1000, start = performance.now();
+  function p(n) { return ("0" + n).slice(-2); }
+  setInterval(function () {
+    var d = new Date(t + performance.now() - start);   // già nell\'ora del server: si legge come UTC
+    c.textContent = p(d.getUTCDate()) + "/" + p(d.getUTCMonth() + 1) + "/" + d.getUTCFullYear() + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()) + ":" + p(d.getUTCSeconds());
+  }, 1000);
+})();
+</script>';
+}
+
 return [
     'id' => 'dashboard', 'title' => 'Stato', 'path' => '/', 'order' => 10,
     'access' => [
@@ -78,7 +126,7 @@ return [
             $mailDomains = ($info['mail'] ?? 'no') === 'yes' ? count(helper_rows(['mail-domain-list'])) : '-';
             $manage = can('*') ? 'gestisci' : 'vedi';
             $bk = can_route('GET /backups') ? bk_status()['failed'] : 0;
-            page('Stato del server', ($bk > 0 ? '<div class="flash error"><strong>Backup attivi con l\'ultima esecuzione non riuscita: ' . $bk . '.</strong> '
+            page('Stato del server', dash_overview() . ($bk > 0 ? '<div class="flash error"><strong>Backup attivi con l\'ultima esecuzione non riuscita: ' . $bk . '.</strong> '
                 . '<a href="/backups/jobs?f_esito=fail,aborted">Vedi quali</a></div>' : '') . '
 <div class="tiles">
 <div class="tile"><span>Carico</span><b>' . h(number_format($load[0], 2)) . '</b><small>' . h(number_format($load[1], 2) . ' / ' . number_format($load[2], 2)) . '</small></div>

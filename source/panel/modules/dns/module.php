@@ -55,9 +55,9 @@ return [
             foreach ($zones as $z) {
                 $rows .= '<tr><td><a href="/dns/zone?z=' . h(urlencode($z['name'])) . '"><b>' . h($z['name']) . '</b></a></td>'
                     . '<td>' . h($z['records']) . '</td><td>' . ($z['dnssec'] ? '<span class="badge ok">firmata</span>' : '<span class="muted">no</span>') . '</td>'
-                    . '<td><code>' . h($z['serial']) . '</code></td></tr>';
+                    . '<td><code>' . h($z['serial']) . '</code></td>' . bk_col('dns', $z['name']) . '</tr>';
             }
-            if ($rows === '') $rows = '<tr><td colspan="4" class="muted">Nessuna zona.</td></tr>';
+            if ($rows === '') $rows = '<tr><td colspan="5" class="muted">Nessuna zona.</td></tr>';
             $cand = '';
             foreach (dns_candidates($zones) as $d => $what) {
                 $cand .= '<tr><td>' . h($d) . ' <small class="muted">(' . h($what) . ')</small></td><td class="actions">'
@@ -67,7 +67,7 @@ return [
             page('DNS', '
 <div class="grid2 wide-left">
 <section class="card"><h2>Zone</h2>
-<table><tr><th>Zona</th><th>Record</th><th>DNSSEC</th><th>Seriale</th></tr>' . $rows . '</table>'
+<table><tr><th>Zona</th><th>Record</th><th>DNSSEC</th><th>Seriale</th>' . bk_col_head() . '</tr>' . $rows . '</table>'
                 . ($cand !== '' && can_do('/dns/add') ? '<h2>Domini senza zona</h2><table>' . $cand . '</table>' : '') . '</section>
 <section class="card">' . only('/dns/add', '<h2>Nuova zona</h2>
 <form method="post" action="/dns/add" data-busy>' . csrf_field() . '

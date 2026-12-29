@@ -219,7 +219,7 @@ function fm_panel(string $id, string $title, string $body): string {
 return [
     'id' => 'files', 'title' => 'File', 'path' => '/files', 'order' => 37,
     'access' => [
-        'GET /files' => 'files.view', 'GET /files/view' => 'files.view', 'GET /files/dirs' => 'files.view', 'GET /files/get' => 'files.download',
+        'GET /files' => 'files.view', 'GET /files/view' => 'files.view', 'GET /files/dirs' => 'files.view', 'GET /files/sizes' => 'files.view', 'GET /files/get' => 'files.download',
         'GET /files/edit' => 'files.download', 'GET /files/text' => 'files.download', 'POST /files/save' => 'files.manage', 'POST /files/unpack' => 'files.manage',
         'POST /files/download' => 'files.download', 'POST /files/mkdir' => 'files.manage', 'POST /files/rename' => 'files.manage',
         'POST /files/move' => 'files.manage', 'POST /files/delete' => 'files.manage', 'POST /files/upload' => 'files.manage',
@@ -287,7 +287,7 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                     . '<td class="fm-check"><input type="checkbox" class="fm-sel" value="' . h($enc) . '" aria-label="Seleziona ' . $label . '"' . ($prot ? ' data-prot="1"' : '') . '></td>'
                     . '<td class="wrap">' . $a . ($f['link'] ? ' <small class="muted">→ ' . h($f['target']) . '</small>' : '')
                     . ($prot ? ' <small class="muted">si modifica dalla <a href="/docker/app?name=' . h($e['name']) . '">pagina dell\'app</a></small>' : '') . '</td>'
-                    . '<td>' . h($f['type']) . '</td><td class="num" title="' . number_format($f['size'], 0, ',', '.') . ' byte">' . ($f['dir'] || $f['link'] ? '—' : h(sites_bytes($f['size']))) . '</td>'
+                    . '<td>' . h($f['type']) . '</td><td class="num"' . ($f['dir'] ? '' : ' title="' . number_format($f['size'], 0, ',', '.') . ' byte"') . '>' . ($f['dir'] && !$f['link'] ? '<span class="fm-calc" data-size="' . h($enc) . '">…</span>' : ($f['dir'] || $f['link'] ? '—' : h(sites_bytes($f['size'])))) . '</td>'
                     . '<td class="nowrap">' . date('d/m/Y H:i', $f['mtime']) . '</td><td><small>' . h($f['user'] . ':' . $f['group']) . '</small></td><td><code>' . h($f['perm']) . '</code></td></tr>';
             }
             $hidden = csrf_field() . '<input type="hidden" name="e" value="' . h($e['id']) . '"><input type="hidden" name="p" value="' . h(rawurlencode($dir)) . '">';
@@ -355,6 +355,7 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
                 ]) : '') . '<table id="fm-table"><tr><th class="fm-check"><input type="checkbox" id="fm-all" aria-label="Seleziona tutti"></th>'
                 . $th('nome', 'Nome') . $th('tipo', 'Tipo') . $th('dim', 'Dimensione', 'num') . $th('data', 'Ultima modifica') . $th('prop', 'Proprietario') . $th('perm', 'Permessi') . '</tr>'
                 . $up . $rows . ($items ? '' : '<tr><td></td><td colspan="6" class="muted">' . ($search !== '' ? 'Nessun nome corrisponde alla ricerca.' : 'La cartella è vuota.') . '</td></tr>') . '</table>'
+                . '<p class="muted" id="fm-total" data-e="' . h($e['id']) . '" data-p="' . h(rawurlencode($dir)) . '" hidden></p>'
                 . ($e['ro'] ? '<p class="muted">I log sono in sola lettura' . ($canGet ? ': si possono consultare e scaricare' : '') . '.</p>' : '') . '</section>', fm_crumbs($e, $dir));
         },
 
@@ -363,6 +364,22 @@ I percorsi FTP sono quelli degli account liberi; gli account legati a un sito us
             $r = fm_run('dirs', $e['id'], [fm_dir()]);
             if (!$r['ok']) fm_json(['ok' => false, 'msg' => fm_err($r)]);
             fm_json(['ok' => true, 'dirs' => array_map(fn($n) => ['n' => rawurlencode($n), 'l' => $n], array_values(array_filter(explode("\0", $r['out']), fn($n) => $n !== '')))]);
+        },
+
+        // Dimensione delle sottocartelle, chiesta da files.js a pagina già aperta: in quelle grandi richiede tempo
+        'GET /files/sizes' => function () {
+            $e = fm_el(); $one = get('una') === '1';
+            session_write_close();   // le altre pagine non devono aspettare il calcolo
+            $r = fm_run('sizes', $e['id'], [fm_dir(), $one ? 'one' : 'all']);
+            if (!$r['ok']) fm_json(['ok' => false, 'msg' => fm_err($r)]);
+            $sizes = []; $total = null;
+            foreach (explode("\0", $r['out']) as $l) {
+                if (!str_contains($l, "\t")) continue;
+                [$b, $n] = explode("\t", $l, 2);
+                $v = ['b' => (int)$b, 't' => sites_bytes((int)$b)];
+                if ($n === '.') $total = $v; else $sizes[rawurlencode(substr($n, 2))] = $v;
+            }
+            fm_json(['ok' => true, 'sizes' => (object)$sizes, 'total' => $total]);
         },
 
         // ------------------------------------------------------- download ----
