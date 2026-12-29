@@ -22,6 +22,23 @@
 #   --proxy PORTA    inoltra il sito a un'app in ascolto su 127.0.0.1:PORTA
 #                    (es. un container Docker); il sito non usa PHP
 #   --no-proxy       toglie l'inoltro (il sito torna a servire httpdocs)
+#   --kind TIPO      tipo del sito: web, port (come --proxy), reverse, balancer, failover
+#
+# Opzioni di reverse, balancer e failover (quelle non indicate restano salvate):
+#   --server URL[=PESO]  server collegato (ripetibile, in ordine), es.
+#                    http://192.168.1.20:8080 oppure, con un peso, http://192.168.1.21=2
+#   --rule AZIONE DA A   regola di rewrite (ripetibile): rewrite, 301 o 302.
+#                    Un * in fondo è il resto del percorso: --rule rewrite '/vecchio/*' '/nuovo/*'
+#   --no-rules       toglie tutte le regole
+#   --check PAGINA   pagina che indica se un server funziona, es. /salute (- = solo collegamento)
+#   --check-every N  secondi tra due controlli (da 5 a 300, predefinito 10)
+#   --send-host site|server  nome inviato ai server: quello del sito (predefinito) o il loro
+#   --tls verify|pin certificati dei server https: verify = di un'autorità riconosciuta e con
+#                    il nome del server; pin = autofirmato, accettato per impronta
+#   --sticky | --no-sticky   balancer: ogni visitatore resta sullo stesso server (predefinito)
+#   --allow-public   ammette server con indirizzo pubblico (--private-only: solo rete interna)
+#   --spec FILE      tutte queste impostazioni da un file (- = stdin), formato in lib/proxy.sh
+#
 #   --docroot PERCORSO  radice del sito dentro httpdocs (es. public, web/app):
 #                    Apache serve httpdocs/PERCORSO, PHP può comunque leggere
 #                    tutto httpdocs. "--docroot /" torna a httpdocs.
@@ -44,6 +61,8 @@ BASE="$(dirname "$(readlink -f "$0")")"
 source "$BASE/lib/common.sh"
 # shellcheck source=lib/web.sh
 source "$BASE/lib/web.sh"
+# shellcheck source=lib/proxy.sh
+source "$BASE/lib/proxy.sh"
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
@@ -58,6 +77,7 @@ PHP_VER="${PHP_DEFAULT_VERSION:-$(debian_native_php)}"
 USE_PHP=yes; WANT_DB=no; ALIASES=()
 PHP_SET=no; ALIAS_SET=no; PROXY_PORT=""; PROXY_SET=no; SSL_MODE=""; RENEW_SELF=no
 ROOT_SUB=""; ROOT_SET=no; HTACCESS=""
+KIND=""; SPEC_SRC=""; O_SERVERS=(); O_RULES=(); O_NORULES=no; O_LINES=(); O_CHECK=""; O_EVERY=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,8 +90,21 @@ while [[ $# -gt 0 ]]; do
     --no-ssl) SSL_MODE=no ;;
     --renew-cert) RENEW_SELF=yes ;;
     --db)     WANT_DB=yes ;;
-    --proxy)  PROXY_PORT="${2:?manca la porta}"; PROXY_SET=yes; shift ;;
-    --no-proxy) PROXY_PORT=""; PROXY_SET=yes ;;
+    --proxy)  PROXY_PORT="${2:?manca la porta}"; PROXY_SET=yes; KIND=port; shift ;;
+    --no-proxy) PROXY_PORT=""; PROXY_SET=yes; KIND=web ;;
+    --kind)   KIND="${2:?manca il tipo}"; shift ;;
+    --server) O_SERVERS+=("${2:?manca il server}"); shift ;;
+    --rule)   [[ $# -ge 4 ]] || die "--rule richiede azione, da, a"; O_RULES+=("$2"$'\t'"$3"$'\t'"$4"); shift 3 ;;
+    --no-rules) O_NORULES=yes ;;
+    --check)  O_CHECK="${2:?manca la pagina}"; shift ;;
+    --check-every) O_EVERY="${2:?mancano i secondi}"; shift ;;
+    --send-host) O_LINES+=("host"$'\t'"${2:?manca il valore}"); shift ;;
+    --tls)    O_LINES+=("tls"$'\t'"${2:?manca il valore}"); shift ;;
+    --sticky) O_LINES+=("sticky"$'\tyes') ;;
+    --no-sticky) O_LINES+=("sticky"$'\tno') ;;
+    --allow-public) O_LINES+=("public"$'\tyes') ;;
+    --private-only) O_LINES+=("public"$'\tno') ;;
+    --spec)   SPEC_SRC="${2:?manca il file}"; shift ;;
     --docroot) ROOT_SUB="${2?manca il percorso}"; ROOT_SET=yes; shift ;;
     --htaccess)    HTACCESS=yes ;;
     --no-htaccess) HTACCESS=no ;;
@@ -83,7 +116,7 @@ done
 
 valid_domain "$DOMAIN" || die "Dominio non valido: $DOMAIN"
 if [[ -n "$PROXY_PORT" ]]; then
-  [[ "$PROXY_PORT" =~ ^[0-9]{1,5}$ && $PROXY_PORT -ge 1 && $PROXY_PORT -le 65535 ]] || die "Porta non valida: $PROXY_PORT"
+  [[ "$PROXY_PORT" =~ ^[1-9][0-9]{0,4}$ && $PROXY_PORT -le 65535 ]] || die "Porta non valida: $PROXY_PORT"
   [[ $PHP_SET == no ]] || die "--proxy non si usa insieme a --php o --no-php"
 fi
 valid_host "$HOST"     || die "Host non valido: $HOST"
@@ -112,7 +145,11 @@ if [[ -f "$META" ]]; then
     if [[ "$old_php" == "no" ]]; then USE_PHP=no; elif [[ -n "$old_php" ]]; then PHP_VER="$old_php"; fi
   fi
   # --php su un sito con inoltro toglie l'inoltro
-  [[ $PROXY_SET == no && $PHP_SET == no ]] && PROXY_PORT="$(site_meta_get "$FQDN" PROXY)"
+  if [[ -z "$KIND" ]]; then
+    KIND="$(site_kind "$FQDN")"
+    if [[ $PHP_SET == yes ]]; then KIND=web; fi
+  fi
+  if [[ $PROXY_SET == no && $KIND == port ]]; then PROXY_PORT="$(site_meta_get "$FQDN" PROXY)"; fi
   [[ $ROOT_SET == yes ]] || ROOT_SUB="$(site_meta_get "$FQDN" DOCROOT)"
   [[ -n "$HTACCESS" ]] || HTACCESS="$(site_meta_get "$FQDN" HTACCESS)"
   old_alias="$(site_meta_get "$FQDN" ALIASES_EXTRA)"
@@ -122,7 +159,40 @@ ALIASES_EXTRA="${ALIASES[*]}"
 [[ "$HOST" == "www" ]] && ALIASES=("$DOMAIN" "${ALIASES[@]}")
 for a in "${ALIASES[@]}"; do valid_domain "$a" || die "Alias non valido: $a"; done
 
-[[ -n "$PROXY_PORT" ]] && USE_PHP=no
+# ---------- Tipo del sito ----------------------------------------------------
+KIND="${KIND:-web}"
+[[ "$KIND" =~ ^(web|port|reverse|balancer|failover)$ ]] || die "Tipo di sito non valido: $KIND"
+[[ $KIND == port || -z "$PROXY_PORT" ]] || die "--proxy vale solo per il tipo port"
+SPEC="$(site_spec_file "$FQDN")"; CA_FILE="$(site_ca_file "$FQDN")"
+if [[ $KIND == port ]]; then
+  [[ -n "$PROXY_PORT" ]] || die "Indica la porta locale con --proxy"
+  local_port_check "$PROXY_PORT"
+fi
+if kind_is_proxy "$KIND"; then
+  [[ $PHP_SET == no ]] || die "Il tipo $KIND non si usa insieme a --php o --no-php"
+  # Impostazioni salvate, poi quelle indicate ora
+  spec_tmp="$(mktemp)"; trap 'rm -f "$spec_tmp"' EXIT
+  if [[ -n "$SPEC_SRC" ]]; then
+    if [[ "$SPEC_SRC" == - ]]; then head -c 65536 >"$spec_tmp"; else head -c 65536 -- "$SPEC_SRC" >"$spec_tmp"; fi
+  elif [[ -f "$SPEC" ]]; then cat "$SPEC" >"$spec_tmp"; fi
+  if [[ ${#O_SERVERS[@]} -gt 0 ]]; then
+    sed -i '/^server\t/d' "$spec_tmp"
+    for s in "${O_SERVERS[@]}"; do
+      if [[ "$s" == *=* ]]; then printf 'server\t%s\t%s\n' "${s%=*}" "${s##*=}"; else printf 'server\t%s\t1\n' "$s"; fi
+    done >>"$spec_tmp"
+  fi
+  if [[ ${#O_RULES[@]} -gt 0 || $O_NORULES == yes ]]; then sed -i '/^rule\t/d' "$spec_tmp"; fi
+  for s in "${O_RULES[@]}"; do printf 'rule\t%s\n' "$s"; done >>"$spec_tmp"
+  for s in "${O_LINES[@]}"; do printf '%s\n' "$s"; done >>"$spec_tmp"
+  spec_load "$spec_tmp"
+  [[ -z "$O_CHECK" ]] || P_CHECK="$O_CHECK"
+  [[ -z "$O_EVERY" ]] || P_INTERVAL="$O_EVERY"
+  spec_validate "$KIND"
+elif [[ -n "$SPEC_SRC$O_CHECK$O_EVERY" || $((${#O_SERVERS[@]} + ${#O_RULES[@]} + ${#O_LINES[@]})) -gt 0 ]]; then
+  die "Server e regole valgono solo per i tipi reverse, balancer e failover (--kind)"
+fi
+
+[[ $KIND == web ]] || USE_PHP=no
 if [[ $USE_PHP == yes ]]; then
   [[ -d "/etc/php/$PHP_VER/fpm" ]] || die "PHP $PHP_VER non installato. Installate: $(php_installed_versions | xargs)"
 fi
@@ -137,7 +207,20 @@ VHOST="/etc/apache2/sites-available/$FQDN.conf"
 SOCK="/run/php/$FQDN.sock"
 CERT_DIR="/etc/letsencrypt/live/$FQDN"
 
-step "Sito $FQDN"
+step "Sito $FQDN ($(kind_title "$KIND"))"
+
+# Se la nuova configurazione ferma Apache, reload_apache rimette questi file
+guard_site() {
+  local v
+  apache_guard "$VHOST" "/etc/apache2/sites-enabled/$FQDN.conf" "$CA_FILE"
+  for v in $(php_installed_versions); do apache_guard "/etc/php/$v/fpm/pool.d/$FQDN.conf"; done
+}
+guard_site
+# Certificati accettati dei server interni: prima di toccare il resto del sito
+if kind_is_proxy "$KIND"; then
+  install -d -m 755 "$SITES_META_DIR"
+  if [[ $P_TLS == pin ]] && spec_has_https; then spec_pins "$FQDN" "$CA_FILE"; fi
+fi
 
 # ---------- Utente e directory ----------------------------------------------
 # Conflitto di nomi: domini diversi possono dare lo stesso utente di sistema
@@ -270,16 +353,15 @@ if [[ $USE_PHP == yes ]]; then
     DirectoryIndex index.php index.html"
 fi
 
-proxy_block=""
-if [[ -n "$PROXY_PORT" ]]; then
-  a2enmod -q proxy proxy_http headers >/dev/null
-  proxy_block="    # Inoltro all'app su 127.0.0.1:$PROXY_PORT (la verifica Let's Encrypt resta locale)
-    ProxyPreserveHost On
-    ProxyTimeout 300
-    ProxyPass /.well-known/acme-challenge/ !
-    ProxyPass / http://127.0.0.1:$PROXY_PORT/ upgrade=websocket
-    ProxyPassReverse / http://127.0.0.1:$PROXY_PORT/"
+# Inoltro: righe per il protocollo indicato (http o https), vuote per un sito normale
+if [[ $KIND != web ]]; then
+  # shellcheck disable=SC2046
+  a2enmod -q $(kind_modules "$KIND") >/dev/null
 fi
+site_proxy_block() {
+  if [[ $KIND == port ]]; then proxy_block_port "$FQDN" "$PROXY_PORT" "$1"
+  elif [[ $KIND != web ]]; then proxy_block "$FQDN" "$KIND" "$1"; fi
+}
 
 # .htaccess: vuoto = come impostato per tutto il server (WEB_ALLOWOVERRIDE)
 htaccess_block=""
@@ -311,7 +393,7 @@ write_vhost() {
     else
       [[ -n "$htaccess_block" ]] && echo "$htaccess_block"
       [[ -n "$php_block" ]] && echo "$php_block"
-      [[ -n "$proxy_block" ]] && echo "$proxy_block"
+      site_proxy_block http
     fi
     echo "</VirtualHost>"
     if [[ $CUR_MODE != no ]]; then
@@ -335,13 +417,12 @@ write_vhost() {
       fi
       [[ -n "$htaccess_block" ]] && echo "$htaccess_block"
       [[ -n "$php_block" ]] && echo "$php_block"
-      if [[ -n "$proxy_block" ]]; then
-        echo "$proxy_block"
-        echo "    RequestHeader set X-Forwarded-Proto \"https\""
-      fi
+      site_proxy_block https
       echo "</VirtualHost>"
     fi
   } >"$VHOST"
+  # Il file contiene la chiave della pagina di stato: Apache lo legge come root
+  if kind_is_proxy "$KIND"; then chmod 640 "$VHOST"; else chmod 644 "$VHOST"; fi
 }
 
 backup_file "$VHOST"
@@ -353,6 +434,7 @@ ok "Virtual host HTTP attivo"
 if [[ $SSL_MODE == le && $CUR_MODE != le ]]; then
   request_certificate "$FQDN" "$FQDN" "${ALIASES[@]}"
   CUR_MODE=le
+  guard_site
   write_vhost
   reload_apache
   ok "HTTPS attivo con Let's Encrypt e redirect da HTTP"
@@ -398,12 +480,16 @@ if [[ $WANT_DB == yes ]]; then
 fi
 
 # ---------- Dati del sito (letti anche dal pannello web) ----------------------
+if kind_is_proxy "$KIND"; then
+  spec_print >"$SPEC.tmp"; chmod 644 "$SPEC.tmp"; mv -f "$SPEC.tmp" "$SPEC"
+  if [[ $P_TLS != pin ]]; then rm -f "$CA_FILE"; fi
+else rm -f "$SPEC" "$CA_FILE"; fi
 site_meta_write "$FQDN" \
   DOMAIN "$DOMAIN" HOST "$HOST" FQDN "$FQDN" \
   PHP "$([[ $USE_PHP == yes ]] && echo "$PHP_VER" || echo no)" \
   SSL "$(case $CUR_MODE in le) echo yes ;; self) echo self ;; *) echo no ;; esac)" \
   SSL_EXPIRES "$([[ $CUR_MODE == self ]] && date -d "$(self_cert_expiry "$FQDN")" +%F || true)" ALIASES_EXTRA "$ALIASES_EXTRA" ALIASES "${ALIASES[*]}" \
-  DB "$META_DB" DOCROOT "$ROOT_SUB" PROXY "$PROXY_PORT" ENABLED "$META_ENABLED" USER "$SUSER" SITE_DIR "$SITE_DIR" \
+  DB "$META_DB" DOCROOT "$ROOT_SUB" PROXY "$PROXY_PORT" KIND "$KIND" ENABLED "$META_ENABLED" USER "$SUSER" SITE_DIR "$SITE_DIR" \
   MODULES_PHP "$META_MOD_PHP" MODULES_APACHE "$META_MOD_APACHE" HTACCESS "$HTACCESS" \
   CREATED "$META_CREATED" UPDATED "$(date '+%F %T')"
 
@@ -416,6 +502,7 @@ fi
 proto=$([[ $CUR_MODE != no ]] && echo https || echo http)
 cat <<SUM
 
+  Tipo:       $(kind_title "$KIND")
   URL:        $proto://$FQDN/  ${ALIASES[*]:+(alias: ${ALIASES[*]})}
   Radice:     $DOCROOT
   Log:        $LOGDIR
@@ -424,5 +511,6 @@ cat <<SUM
   PHP:        $([[ $USE_PHP == yes ]] && echo "$PHP_VER" || echo "disattivato")
   HTTPS:      $(case $CUR_MODE in le) echo "Let's Encrypt" ;; self) echo "autofirmato ($SELF_DIR)" ;; *) echo "no" ;; esac)
 $([[ -n "$PROXY_PORT" ]] && echo "  Inoltro:    http://127.0.0.1:$PROXY_PORT/")
+$(if kind_is_proxy "$KIND"; then for i in "${!P_URLS[@]}"; do echo "  Server $((i + 1)):   ${P_URLS[$i]}"; done; fi)
 
 SUM

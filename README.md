@@ -51,7 +51,7 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 | Siti web | Database |
 |:---:|:---:|
 | [![Elenco dei siti con PHP, protocollo, spazio e stato](Documentazione/immagini/siti.png)](Documentazione/immagini/siti.png) | [![Elenco dei database e modulo per crearne uno](Documentazione/immagini/database.png)](Documentazione/immagini/database.png) |
-| Siti PHP, statici o inoltrati a un'app, con HTTPS | Database dei siti o indipendenti, con accesso remoto |
+| Siti PHP, statici, inoltrati a un'app o ad altri server (reverse, balancer, failover), con HTTPS | Database dei siti o indipendenti, con accesso remoto |
 | **Posta** | **FTP** |
 | [![Caselle di un dominio con quota e spazio usato](Documentazione/immagini/posta.png)](Documentazione/immagini/posta.png) | [![Account FTP con tipo, accesso e scadenza](Documentazione/immagini/ftp.png)](Documentazione/immagini/ftp.png) |
 | Caselle, alias, quote e risponditore automatico | Account per sito o liberi, anche con scadenza |
@@ -169,7 +169,7 @@ Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/REA
 
 ## Stato del progetto
 
-Versione attuale: **0.15.7** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+Versione attuale: **0.16.0** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
 antivirus, webmail e ripristino dei backup dal pannello; la voce «Schedulazione» del menu è un segnaposto.
 
 ## Licenza

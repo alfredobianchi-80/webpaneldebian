@@ -13,6 +13,8 @@ BASE="$(dirname "$PANEL_SRC")"
 source "$BASE/lib/common.sh"
 # shellcheck source=../lib/web.sh
 source "$BASE/lib/web.sh"
+# shellcheck source=../lib/proxy.sh
+source "$BASE/lib/proxy.sh"
 
 require_root
 require_debian
@@ -330,6 +332,8 @@ a2ensite -q server-panel >/dev/null
 fcgi_guard
 reload_apache
 systemctl restart apache2
+# Inoltri creati prima della 0.16.0: intestazioni non falsificabili e blocco degli anelli
+proxy_headers_fix
 
 if command -v ufw &>/dev/null && [[ "$(ufw status)" == *"Status: active"* ]]; then
   # Tolgo le vecchie regole del pannello prima di riscriverle (cambio di IP o porta)

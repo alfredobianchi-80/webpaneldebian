@@ -223,3 +223,28 @@ label.check input[type=radio] { width: auto; margin: 0; }
 .dash-pkgs td { word-break: break-all; }
 #dash-clock { font-variant-numeric: tabular-nums; }
 .fm-calc { color: var(--muted); }
+
+/* Tipi di sito e proxy (assets/proxy.js) */
+.badge.kind { background: #eef2f7; color: var(--text); border-radius: 5px; white-space: nowrap; }
+.badge.k-port { background: #e0f2fe; }
+.badge.k-reverse { background: #dbeafe; }
+.badge.k-balancer { background: #ede9fe; }
+.badge.k-failover { background: #fef3c7; }
+.badge.warn { background: var(--warnbg); color: #92400e; }
+.badge.bad { background: var(--errbg); color: var(--err); }
+.proxy-box { border-left: 3px solid var(--line); padding-left: 14px; margin: 12px 0; }
+table.rows td { padding: 3px 6px 3px 0; border: 0; vertical-align: middle; }
+table.rows input, table.rows select { margin: 0; width: 100%; }
+table.rows input.num { width: 64px; }
+table.rows .ord { width: 24px; color: var(--muted); }
+table.rows .actions { white-space: nowrap; width: 84px; }
+[data-kinds][hidden], tr[hidden] { display: none !important; }
+.wide-proxy { max-width: 720px; }
+code.fp { word-spacing: 2px; overflow-wrap: anywhere; }
+.proxy-box .row label > input.num { display: block; margin-top: 4px; }
+@media (max-width: 600px) {
+  .proxy-box table.rows, .proxy-box table.rows tbody { display: block; }
+  .proxy-box table.rows tr:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .proxy-box table.rows td:not([hidden]) { display: block; padding: 0; border: 0; }
+  .proxy-box table.rows td:nth-child(2) { flex: 1 1 80%; }
+}

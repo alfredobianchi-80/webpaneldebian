@@ -38,9 +38,63 @@ php_installed_versions() {
   return 0
 }
 
+# ---------- Ricarica sicura ---------------------------------------------------
+# apache_guard <file...>: ricorda i file prima di modificarli. Se poi la configurazione
+# non è valida o Apache non resta attivo, reload_apache li rimette com'erano: un errore
+# in un sito non deve fermare gli altri, né il pannello, né il prossimo riavvio.
+APACHE_GUARD_DIR=""; APACHE_GUARD_FILES=()
+apache_guard() {
+  local f
+  if [[ -z "$APACHE_GUARD_DIR" ]]; then APACHE_GUARD_DIR="$(mktemp -d /run/server-setup-apache.XXXXXX)"; fi
+  for f in "$@"; do
+    [[ " ${APACHE_GUARD_FILES[*]} " != *" $f "* ]] || continue
+    if [[ -e "$f" || -L "$f" ]]; then cp -a "$f" "$APACHE_GUARD_DIR/${#APACHE_GUARD_FILES[@]}"; fi
+    APACHE_GUARD_FILES+=("$f")
+  done
+}
+apache_guard_end() {
+  if [[ -n "$APACHE_GUARD_DIR" ]]; then rm -rf "$APACHE_GUARD_DIR"; fi
+  APACHE_GUARD_DIR=""; APACHE_GUARD_FILES=()
+}
+apache_guard_restore() {
+  local i f v
+  [[ -n "$APACHE_GUARD_DIR" ]] || return 0
+  for i in "${!APACHE_GUARD_FILES[@]}"; do
+    f="${APACHE_GUARD_FILES[$i]}"
+    rm -f "$f"
+    if [[ -e "$APACHE_GUARD_DIR/$i" || -L "$APACHE_GUARD_DIR/$i" ]]; then cp -a "$APACHE_GUARD_DIR/$i" "$f"; fi
+  done
+  for v in $(printf '%s\n' "${APACHE_GUARD_FILES[@]}" | sed -n 's#^/etc/php/\([^/]*\)/fpm/.*#\1#p' | sort -u); do
+    systemctl reload "php$v-fpm" 2>/dev/null || systemctl restart "php$v-fpm" 2>/dev/null || true
+  done
+  apache_guard_end
+}
+# Apache è attivo e accetta collegamenti?
+apache_alive() { systemctl is-active --quiet apache2 && timeout 5 bash -c "</dev/tcp/127.0.0.1/80" 2>/dev/null; }
+
 reload_apache() {
-  apache2ctl configtest 2>/dev/null || { apache2ctl configtest; die "Configurazione Apache non valida"; }
-  systemctl reload-or-restart apache2
+  local out guarded="$APACHE_GUARD_DIR"
+  if ! out="$(apache2ctl configtest 2>&1)"; then
+    apache_guard_restore
+    grep -v AH00558 <<<"$out" | head -n 5 >&2 || true
+    die "Configurazione Apache non valida${guarded:+: rimessa quella di prima}"
+  fi
+  systemctl reload-or-restart apache2 || true
+  # Alcuni errori (es. una porta occupata) compaiono solo adesso e spengono Apache
+  sleep 1
+  if ! apache_alive; then
+    sleep 1
+    if ! apache_alive; then
+      out="$(tail -n 5 /var/log/apache2/error.log 2>/dev/null || true)"
+      apache_guard_restore
+      systemctl reset-failed apache2 2>/dev/null || true
+      systemctl restart apache2 || true
+      printf '%s\n' "$out" >&2
+      if [[ -n "$guarded" ]] && apache_alive; then die "Apache non riparte con questa modifica: rimessa la configurazione di prima"; fi
+      die "Apache non riparte: controlla con 'journalctl -u apache2' e 'apache2ctl configtest'"
+    fi
+  fi
+  apache_guard_end
 }
 
 # ---------- .htaccess dei siti ------------------------------------------------

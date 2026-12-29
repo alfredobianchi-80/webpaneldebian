@@ -425,6 +425,17 @@ source_prepare() {
       d="$(site_meta_get "$J_NAME" SITE_DIR)"
       [[ "$d" == /* && -d "$d/httpdocs" && ! -L "$d/httpdocs" ]] || { FAIL="Cartella del sito mancante: $d/httpdocs"; return 1; }
       SRC=("$d/httpdocs" httpdocs)
+      # Impostazioni del sito: tipo, server collegati, regole e configurazione di Apache
+      mkdir "$WORK/config"
+      local cf
+      for cf in "$(site_meta_file "$J_NAME")" "$SITES_META_DIR/$J_NAME.proxy" "$SITES_META_DIR/$J_NAME.ca.pem"; do
+        if [[ -f "$cf" ]]; then cp "$cf" "$WORK/config/"; fi
+      done
+      if [[ -f "/etc/apache2/sites-available/$J_NAME.conf" ]]; then
+        # senza la chiave della pagina di stato
+        sed "s/\(X-Status-Key} == '\)[^']*/\1***/" "/etc/apache2/sites-available/$J_NAME.conf" >"$WORK/config/apache.conf"
+      fi
+      SRC+=("$WORK/config" configurazione)
       if [[ $O_LOGS == 1 && -d "$d/logs" && ! -L "$d/logs" ]]; then SRC+=("$d/logs" logs); fi ;;
     db)
       # Fuori da InnoDB la copia "in un solo istante" non è garantita

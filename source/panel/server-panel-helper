@@ -50,6 +50,8 @@ case "$action" in
         --proxy)  [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || fail "porta non valida"; args+=(--proxy "$2"); shift ;;
         --docroot) [[ "${2:-}" =~ ^/?[A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*/?$ && ${#2} -le 200 && "/${2:-}/" != */../* ]] \
                      || fail "radice non valida"; args+=(--docroot "$2"); shift ;;
+        --kind)   [[ "${2:-}" =~ ^(web|port|reverse|balancer|failover)$ ]] || fail "tipo di sito non valido"; args+=(--kind "$2"); shift ;;
+        --spec)   [[ "${2:-}" == - ]] || fail "opzione non ammessa: --spec"; args+=(--spec -); shift ;;   # server e regole da stdin, controllati da lib/proxy.sh
         --no-php|--ssl|--ssl-self|--no-ssl|--renew-cert|--db|--no-alias|--no-proxy|--htaccess|--no-htaccess) args+=("$1") ;;
         *) fail "opzione non ammessa: $1" ;;
       esac
@@ -72,12 +74,25 @@ case "$action" in
           [[ ${#v} -le 1000 && "$v" =~ ^[A-Za-z0-9_.,\ -]*$ ]] || fail "elenco di moduli non valido"
           i=$((i + 2))
         done ;;
+      servers)        [[ $# -eq 3 || ( $# -eq 4 && "$4" == --test ) ]] || fail "argomenti errati"; set -- "$@" --tsv ;;
       modules-check)  [[ $# -eq 3 ]] || fail "argomenti errati"; set -- "$@" --tsv ;;
       cert-export)    # zip dei certificati in base64; --key aggiunge la chiave privata
         [[ $# -eq 3 || ( $# -eq 4 && "$4" == --key ) ]] || fail "argomenti errati"; set -- "$@" --base64 ;;
       *) fail "azione non ammessa: $3" ;;
     esac
     exec bash "$SETUP_DIR/site-ctl.sh" "$@" ;;
+
+  site-servers)
+    # Stato dei server collegati di tutti i proxy: sito <tab> ok|down|unknown, nell'ordine dei server
+    [[ $# -eq 0 ]] || fail "argomenti errati"
+    # shellcheck disable=SC1091
+    ( . "$SETUP_DIR/lib/common.sh"; . "$SETUP_DIR/lib/web.sh"; . "$SETUP_DIR/lib/proxy.sh"
+      for f in "$SITES_META_DIR"/*.proxy; do
+        [[ -f "$f" ]] || continue
+        fq="$(basename "$f" .proxy)"
+        [[ "$(site_meta_get "$fq" ENABLED)" == yes ]] || continue
+        proxy_states "$fq" | sed "s/^/$fq\t/"
+      done ) ;;
 
   site-du)
     # Spazio su disco dei siti (httpdocs e logs), in byte. Il calcolo può

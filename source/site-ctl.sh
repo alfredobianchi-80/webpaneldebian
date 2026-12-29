@@ -19,6 +19,9 @@
 #                    (con --tsv: tipo, modulo, stato, suggerimento, rimedio:
 #                    pkg:<pacchetto>, phpenmod:<versione>:<modulo>, a2enmod:<modulo> o -,
 #                    motivi: richiesto, php, https, inoltro, htaccess)
+#   servers          server collegati di un proxy, con il loro stato secondo Apache
+#                      --test    prova ora ognuno con una richiesta
+#                      --tsv     indirizzo, peso, stato (ok, down, unknown), esito della prova
 #   db-credentials   mostra il file con le credenziali del database principale del sito
 #                    (<cartella del sito>/db-credentials.txt, scritto da add-site.sh --db)
 #   cert-export      copia in uno zip il certificato HTTPS usato dal sito (Let's Encrypt
@@ -37,6 +40,8 @@ BASE="$(dirname "$(readlink -f "$0")")"
 source "$BASE/lib/common.sh"
 # shellcheck source=lib/web.sh
 source "$BASE/lib/web.sh"
+# shellcheck source=lib/proxy.sh
+source "$BASE/lib/proxy.sh"
 
 usage() { sed -n '3,/^# =====/{/^# =====/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
@@ -44,7 +49,7 @@ require_root
 load_config
 [[ $# -ge 3 ]] || usage 1
 DOMAIN="${1,,}"; HOST="${2,,}"; ACTION="$3"; shift 3
-DELETE_FILES=no; DROP_DB=no; TSV=no; WITH_KEY=no; B64=no; ONLY_APACHE=no
+DELETE_FILES=no; DROP_DB=no; TSV=no; WITH_KEY=no; B64=no; ONLY_APACHE=no; TEST=no
 MOD_PHP=""; MOD_PHP_SET=no; MOD_APACHE=""; MOD_APACHE_SET=no
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -54,6 +59,7 @@ while [[ $# -gt 0 ]]; do
     --apache)       MOD_APACHE="${2-}"; MOD_APACHE_SET=yes; shift ;;
     --tsv)          TSV=yes ;;
     --only-apache)  ONLY_APACHE=yes ;;
+    --test)         TEST=yes ;;
     --key)          WITH_KEY=yes ;;
     --base64)       B64=yes ;;
     *) die "Opzione sconosciuta: $1" ;;
@@ -120,6 +126,7 @@ htaccess_modules() {
 case "$ACTION" in
   enable)
     [[ -f "$VHOST" ]] || die "Virtual host di $FQDN mancante: rilancia add-site.sh"
+    apache_guard "/etc/apache2/sites-enabled/$FQDN.conf"
     a2ensite -q "$FQDN" >/dev/null
     reload_apache
     site_meta_set "$FQDN" ENABLED yes
@@ -213,12 +220,13 @@ case "$ACTION" in
     }
     # shellcheck disable=SC2086
     [[ -z "$want_apache" ]] || need richiesto $want_apache
-    proxy="$(site_meta_get "$FQDN" PROXY)"
+    kind="$(site_kind "$FQDN")"
     [[ -z "$php_ver" || "$php_ver" == no ]] || need php proxy proxy_fcgi dir
     case "$(site_meta_get "$FQDN" SSL)" in yes) need https ssl rewrite http2 headers ;; self) need https ssl rewrite http2 ;; esac
-    [[ -z "$proxy" ]] || need inoltro proxy proxy_http headers
+    # shellcheck disable=SC2046
+    [[ "$kind" == web ]] || need inoltro $(kind_modules "$kind")
     hta="$(site_meta_get "$FQDN" HTACCESS)"
-    if [[ -z "$proxy" && "${hta:-$(htaccess_default)}" == yes ]]; then
+    if [[ "$kind" == web && "${hta:-$(htaccess_default)}" == yes ]]; then
       sub="$(site_meta_get "$FQDN" DOCROOT)"
       while IFS= read -r x; do [[ -z "$x" ]] || need htaccess "$x"; done < <(
         { htaccess_modules "$SITE_DIR/httpdocs"; [[ -z "$sub" ]] || htaccess_modules "$SITE_DIR/httpdocs/$sub"; } | sort -u)
@@ -294,8 +302,30 @@ case "$ACTION" in
     else
       info "File conservati in $SITE_DIR"
     fi
-    rm -f "$META"
+    rm -f "$META" "$(site_spec_file "$FQDN")" "$(site_ca_file "$FQDN")"
     ok "Sito $FQDN eliminato" ;;
+
+  servers)
+    kind="$(site_kind "$FQDN")"
+    kind_is_proxy "$kind" || die "Il sito $FQDN non ha server collegati ($(kind_title "$kind"))"
+    spec_load "$(site_spec_file "$FQDN")"
+    states=()
+    if [[ "$(site_meta_get "$FQDN" ENABLED)" == yes ]]; then mapfile -t states < <(proxy_states "$FQDN"); fi
+    if [[ $TEST == yes ]]; then
+      # tutti insieme: un server spento fa aspettare qualche secondo
+      tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+      for i in "${!P_URLS[@]}"; do proxy_probe "$FQDN" "${P_URLS[$i]}" >"$tmp/$i" & done
+      wait
+    fi
+    for i in "${!P_URLS[@]}"; do
+      st="${states[$i]:-unknown}"; pr="-"; why="-"
+      if [[ $TEST == yes ]]; then IFS=$'\t' read -r pr why <"$tmp/$i" || true; fi
+      if [[ $TSV == yes ]]; then printf '%s\t%s\t%s\t%s\t%s\n' "${P_URLS[$i]}" "${P_WEIGHTS[$i]}" "$st" "$pr" "$why"
+      else
+        case "$st" in ok) l="funziona" ;; down) l="non raggiungibile" ;; *) l="stato sconosciuto" ;; esac
+        echo "$((i + 1)). ${P_URLS[$i]}  $l$([[ $TEST == no ]] || echo "  -  prova: $why")"
+      fi
+    done ;;
 
   db-credentials)
     cred="$SITE_DIR/db-credentials.txt"

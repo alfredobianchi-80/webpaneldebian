@@ -39,6 +39,7 @@ linux-server-setup/
 └── lib/
     ├── common.sh             funzioni comuni (log, apt, backup, password)
     ├── web.sh                funzioni Apache / PHP / Let's Encrypt
+    ├── proxy.sh              tipi di sito: server collegati, regole, stato
     ├── mail.sh               funzioni DKIM e record DNS della posta
     ├── backup.sh             funzioni dei backup (pianificazione, copie, destinazioni)
     └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
@@ -212,7 +213,8 @@ I dati di ogni sito sono in `/etc/server-setup/sites/<host.dominio>.conf`, letti
 | `--no-ssl`    | torna al solo HTTP |
 | `--db`        | database e utente MariaDB dedicati, credenziali in `db-credentials.txt` |
 | `--proxy PORTA` | inoltra il sito a un servizio su `127.0.0.1:PORTA` (es. un'app Docker), senza PHP; con `--ssl` diventa HTTPS |
-| `--no-proxy`  | toglie l'inoltro |
+| `--no-proxy`  | toglie l'inoltro e torna a un sito web |
+| `--kind TIPO` | `web`, `port`, `reverse`, `balancer` o `failover`: vedi «Tipi di sito e proxy» |
 | `--docroot PERCORSO` | radice del sito in una sottocartella di httpdocs (es. `public`), creata se manca; deve restare dentro httpdocs. `--docroot /` torna a httpdocs |
 
 Ogni sito ha:
@@ -238,6 +240,41 @@ il massimo accettato dai dispositivi Apple). Viene ricreato da solo quando cambi
 mancano meno di 30 giorni alla scadenza e si rilancia `add-site.sh`. I browser mostrano un avviso finché il
 certificato non viene accettato; per questo non viene inviato l'header HSTS.
 Con `--ssl` si passa a Let's Encrypt: se la richiesta non riesce, il sito resta con il certificato autofirmato.
+
+### Tipi di sito e proxy
+
+| Tipo | `--kind` | A cosa serve |
+|------|----------|--------------|
+| Sito WEB | `web` | un normale sito, con file e PHP su questo server |
+| Inoltro Porta | `port` | un'app di questo server in ascolto su `127.0.0.1` (come `--proxy PORTA`) |
+| Proxy: reverse | `reverse` | inoltra a un server interno, anche con un percorso (`http://192.168.1.20:8080/app`) |
+| Proxy: Balancer | `balancer` | divide il traffico tra più server, ognuno con il suo peso |
+| Proxy: FailOver | `failover` | usa il primo server raggiungibile, nell'ordine indicato; quando il principale torna, torna in uso da solo |
+
+```bash
+sudo bash add-site.sh esempio.it app --kind reverse  --server http://192.168.1.20:8080
+sudo bash add-site.sh esempio.it app --kind balancer --server http://192.168.1.20:8080=2 --server http://192.168.1.21:8080
+sudo bash add-site.sh esempio.it app --kind failover --server http://192.168.1.20 --server http://192.168.1.21 --check /salute
+sudo bash site-ctl.sh esempio.it app servers --test    # stato dei server e prova di collegamento
+```
+
+| Opzione | Effetto |
+|---------|---------|
+| `--server URL[=PESO]` | server collegato, `http://` o `https://` (ripetibile: l'elenco indicato sostituisce quello salvato) |
+| `--check PERCORSO`, `--check-every SECONDI` | pagina di controllo e intervallo (10). Senza pagina, balancer e failover controllano solo il collegamento |
+| `--sticky` / `--no-sticky` | balancer: ogni visitatore resta sullo stesso server, con il cookie `srvroute` (attivo se non si indica) |
+| `--rule AZIONE DA A` | regola: `rewrite` cambia il percorso inviato al server, `301` e `302` reindirizzano il visitatore. `*` in fondo è il resto del percorso. `--no-rules` le toglie |
+| `--send-host site\|server` | nome inviato al server: quello del sito o il suo |
+| `--tls verify\|pin` | server `https://`: certificato di un'autorità riconosciuta, oppure autofirmato con impronta da confermare; poi vale solo quello |
+| `--allow-public` / `--private-only` | ammette o rifiuta server con indirizzo pubblico (rifiutati se non si indica) |
+
+- Sono sempre rifiutati questo stesso server, gli indirizzi riservati (`127.0.0.1`, `169.254.x.x`...) e le porte 80 e 443 locali.
+  Per un'app di questo server si usa «Inoltro Porta».
+- Il server riceve `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host` e `X-Real-IP` scritti da Apache: quelli inviati dal visitatore
+  vengono scartati. I WebSocket funzionano.
+- Se un server si spegne, le richieste in corso su quel server vanno perse (errore 502); le successive passano agli altri.
+- Se una modifica rende Apache non valido o gli impedisce di ripartire, viene rimessa la configurazione di prima.
+- La configurazione dei proxy è in `/etc/server-setup/sites/<host.dominio>.proxy`.
 
 ### Database
 
@@ -553,7 +590,7 @@ Funzioni:
 | Sezione | Cosa si può fare |
 |---------|------------------|
 | Stato | sistema operativo, processore, pacchetti da aggiornare (con elenco e quelli di sicurezza in evidenza), data e ora del server; carico, memoria, disco; servizi con stato e pulsanti Avvia, Ferma, Riavvia e Ricarica (web server, SSH e pannello non si possono fermare da qui) |
-| Siti web | elenco con filtri (dominio, sito, PHP, protocollo, stato, dimensione, backup), backup attivi ed esito dell'ultimo, spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, PHP o inoltro a una porta locale, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio versione PHP e radice del sito, inoltro e alias, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
+| Siti web | elenco con filtri (dominio, sito, tipo, PHP, protocollo, stato, dimensione, backup), backup attivi ed esito dell'ultimo, spazio su disco (sito, log, totale) e dimensione dei database del sito (fuori dal totale), nuovo sito (controllo dei campi prima dell'invio, dati conservati in caso di errore, dominio scelto tra quelli già presenti o scritto a mano, radice in una sottocartella di httpdocs, utente FTP con accesso completo, tipo di sito: web, inoltro a una porta locale, reverse, balancer o failover, alias, HTTPS con Let's Encrypt o certificato autofirmato, database), cambio di tipo, versione PHP, radice e alias, server collegati con stato e prova, regole di rewrite, HTTPS (attiva, passa a Let's Encrypt, rinnova l'autofirmato, disattiva, scarica i certificati), credenziali del database principale (mostrate su richiesta), moduli PHP e Apache necessari con verifica dei mancanti, `.htaccess` attivabili per sito, creazione dell'utente FTP se manca, sospendi/riattiva, elimina, log |
 | Database | database con filtri, dimensione, sito collegato, backup attivi ed esito dell'ultimo, nuovo database indipendente o del sito (con utente), utenti, accesso a più database, reti da cui collegarsi dall'esterno, password, elimina; link a phpMyAdmin |
 | Docker | app Compose con filtri, backup attivi ed esito dell'ultimo (crea, modifica il file, avvia/ferma/riavvia, aggiorna immagini, log, elimina), template da cui partire per una nuova app, container con CPU e memoria, immagini, console per i comandi docker; «pubblica» crea un sito che inoltra alla porta dell'app |
 | DNS | zone con record, DNSSEC, seriale, backup attivi ed esito dell'ultimo; nuova zona (anche dai domini di siti e posta che non ne hanno una); record (aggiungi, modifica, elimina), record automatici per siti e posta, controllo zona, DNSSEC con record DS, file di zona |
@@ -727,7 +764,7 @@ Ogni elemento può avere più backup, ognuno con orario, destinazione e formato 
 
 | Elemento | Cosa si copia |
 |----------|---------------|
-| Sito | la cartella `httpdocs`; a scelta i log. Il database del sito ha un backup a parte |
+| Sito | la cartella `httpdocs` e le impostazioni del sito (cartella `configurazione`); a scelta i log. Il database del sito ha un backup a parte |
 | Database | tabelle, viste, procedure, trigger ed eventi, senza fermare nulla. Utenti e password MariaDB non sono compresi |
 | App Docker | la cartella dell'app e i volumi con nome; l'app viene fermata durante la copia e riparte prima dell'invio. Entrambe le cose si possono togliere |
 | Zona DNS | il file della zona in formato BIND; a scelta le chiavi DNSSEC |
