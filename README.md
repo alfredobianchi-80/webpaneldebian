@@ -2,7 +2,7 @@
   <img src="Documentazione/immagini/banner.svg" alt="Server Panel: da una Debian appena installata a un server completo, gestito dal browser" width="100%">
 </p>
 
-Script Bash che configurano un server **Debian 12 o 13** e un **pannello web** in italiano per gestirlo: siti, database,
+Script Bash che configurano un server **Debian 12 o 13** e un **pannello web** in italiano per gestirlo: siti, proxy, database,
 posta, FTP, Docker, DNS e backup. Si installano solo i servizi che servono. Il pannello usa gli
 stessi script disponibili da terminale.
 
@@ -14,7 +14,7 @@ stessi script disponibili da terminale.
 **[Sicurezza](#sicurezza)** ·
 **[Documentazione](#documentazione)**
 
-![Pagina Stato del pannello: carico, memoria, disco ed elenco dei servizi con i pulsanti per gestirli](Documentazione/immagini/stato.png)
+![Pagina Stato del pannello: sistema operativo, pacchetti da aggiornare, carico, memoria, disco ed elenco dei servizi con i pulsanti per gestirli](Documentazione/immagini/stato.png)
 
 ## Installazione
 
@@ -50,7 +50,7 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 
 | Siti web | Database |
 |:---:|:---:|
-| [![Elenco dei siti con PHP, protocollo, spazio e stato](Documentazione/immagini/siti.png)](Documentazione/immagini/siti.png) | [![Elenco dei database e modulo per crearne uno](Documentazione/immagini/database.png)](Documentazione/immagini/database.png) |
+| [![Elenco dei siti con tipo, destinazione, protocollo, spazio, ultimo backup e stato](Documentazione/immagini/siti.png)](Documentazione/immagini/siti.png) | [![Elenco dei database e modulo per crearne uno](Documentazione/immagini/database.png)](Documentazione/immagini/database.png) |
 | Siti PHP, statici, inoltrati a un'app o ad altri server (reverse, balancer, failover), con HTTPS | Database dei siti o indipendenti, con accesso remoto |
 | **Posta** | **FTP** |
 | [![Caselle di un dominio con quota e spazio usato](Documentazione/immagini/posta.png)](Documentazione/immagini/posta.png) | [![Account FTP con tipo, accesso e scadenza](Documentazione/immagini/ftp.png)](Documentazione/immagini/ftp.png) |
@@ -64,10 +64,30 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 | **File** | **Editor** |
 | [![File manager aperto sulla cartella di un sito](Documentazione/immagini/file.png)](Documentazione/immagini/file.png) | [![File PHP aperto nell'editor con la sintassi colorata](Documentazione/immagini/editor.png)](Documentazione/immagini/editor.png) |
 | File di siti, app Docker e percorsi FTP: carica, scarica, sposta, decomprimi | Modifica dei file di testo dal browser, con sintassi colorata |
+| **Proxy** | **Porte dei siti** |
+| [![Server collegati a un sito Balancer, con peso, stato e regole di rewrite](Documentazione/immagini/proxy.png)](Documentazione/immagini/proxy.png) | [![Porte ammesse per i siti oltre a 80 e 443, aperte o chiuse](Documentazione/immagini/porte.png)](Documentazione/immagini/porte.png) |
+| Server collegati con stato e prova di collegamento, regole di rewrite e reindirizzamento | Porte ammesse oltre a 80 e 443, aperte solo quando un sito le usa |
 
 La scheda di ogni sito riunisce versione PHP, HTTPS, moduli necessari, `.htaccess`, account FTP, database, log e backup.
-Gli utenti del pannello hanno gruppi e autorizzazioni, e il pannello si aggiorna da un file zip.
+Gli elenchi di siti, database, app Docker e zone DNS mostrano anche l'esito dell'ultimo backup e si possono filtrare.
+
+La pagina Stato segnala i pacchetti Debian da aggiornare, con quelli di sicurezza in evidenza. Gli utenti del pannello hanno gruppi
+e autorizzazioni. Il pannello si aggiorna da un file zip, dopo aver confrontato la versione nuova con quella installata.
+
 *Le schermate mostrano dati di esempio.*
+
+### Tipi di sito
+
+| Tipo | A che cosa serve |
+|------|------------------|
+| Sito WEB | un normale sito, con file e PHP su questo server |
+| Inoltro Porta | un'app di questo server, per esempio Docker |
+| Proxy: reverse | inoltra a un server interno |
+| Proxy: Balancer | divide il traffico tra più server, ognuno con il suo peso |
+| Proxy: FailOver | usa il primo server raggiungibile e torna da solo al principale quando riparte |
+
+Balancer e FailOver controllano periodicamente i server collegati; per tutti i proxy si può indicare una pagina di controllo.
+Con le regole si riscrivono i percorsi o si reindirizzano i visitatori. Opzioni ed esempi sono in [Tipi di sito e proxy](source/README.md#tipi-di-sito-e-proxy).
 
 ## Backup
 
@@ -98,11 +118,15 @@ Posta, certificati e configurazione del server non sono compresi. Il ripristino 
 Sono le porte predefinite: SSH, Webmin, pannello e porte passive FTP si cambiano nella configurazione. La 3306 di MariaDB resta
 chiusa, a meno di attivare l'accesso remoto per singole reti.
 
+Un sito può usare una porta diversa da 80 e 443, per esempio 8443, se è tra quelle ammesse in *Sistema → Apache*. La porta si apre
+nel firewall solo finché un sito attivo la usa: vedi [Porte dei siti](source/README.md#porte-dei-siti).
+
 I servizi si gestiscono anche da terminale, come root:
 
 ```bash
 cd /root/webpaneldebian/source
 bash add-site.sh esempio.it www --ssl --db            # sito con HTTPS e database
+bash add-site.sh esempio.it app --kind reverse --server http://192.168.1.20:8080   # proxy verso un server interno
 bash mail-admin.sh user-add info@esempio.it           # casella di posta
 bash docker-admin.sh app-add gitea compose.yaml       # app Docker Compose
 bash dns-admin.sh zone-add esempio.it                 # zona DNS con i record di siti e posta
@@ -147,6 +171,8 @@ webpaneldebian/
 - **Accesso al pannello**: solo dagli IP ammessi, con autenticazione a due fattori obbligatoria e blocco dopo 5 tentativi falliti.
 - **Diritti**: gli utenti possono avere la sola lettura o singole autorizzazioni; le modifiche finiscono nel registro.
 - **Siti**: ognuno ha il proprio pool PHP-FPM, che può accedere solo alle cartelle del sito.
+- **Proxy**: i server con indirizzo pubblico vanno ammessi in modo esplicito; un certificato autofirmato vale solo dopo averne
+  confermato l'impronta.
 - **File manager**: ogni operazione gira in un ambiente isolato che contiene solo la cartella aperta.
 - **Docker**: le porte dei container restano su `127.0.0.1` e i file compose pericolosi vengono rifiutati.
 - **Password**: quelle generate dall'installazione non compaiono a video e sono leggibili solo da root.
@@ -161,10 +187,12 @@ webpaneldebian/
 |-----------|-----------|
 | [Documentazione tecnica](source/README.md) | tutti gli script, le opzioni e il pannello nel dettaglio |
 | [Modello di configurazione](source/config/server.conf.example) | ogni impostazione con la sua spiegazione |
+| [Siti e proxy](source/README.md#tipi-di-sito-e-proxy) | tipi di sito, server collegati, regole e porte |
 | [Backup e ripristino](source/README.md#backup) | destinazioni, formati, copie da conservare e passi per il ripristino |
 | [Presentazione del pannello](Documentazione/Presentazione-pannello-di-controllo.docx) | guida illustrata all'uso, in Word |
 | [Gitea su Docker](Documentazione/Guida-Gitea-Docker.docx) · [OpenProject su Docker](Documentazione/Guida-OpenProject-Docker.docx) | due app installate passo per passo, in Word |
 | [Decisioni di progetto](DECISIONI.MD) | perché le cose sono fatte così |
+
 Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/README.md#aggiungere-una-funzione).
 
 ## Stato del progetto
