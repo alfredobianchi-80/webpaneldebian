@@ -1,45 +1,159 @@
 
 
-# Appunti 26/12/2026
-- Versione di riferimento: 0.15.5
 
+
+
+
+# 2026-12-29 Sintesi modifiche in WIP o in definizione
+
+- Pagina "STATO"
+	- (valutare) raggruppare i servizi per tipologia; prevedre le seguenti tipologie:
+		- Sistema:
+			- SSH
+			- pannello
+			- DKIM
+			- Fail2ban
+			- Webmin
+			- Database
+			
+		- Web server:
+			- Web Server
+			- PHP 8.4
+		- Posta:
+			- Posta (SMTP)
+			- Posta (IMAP)
+		- altri
+			- FTP
+			- Docker
+			- DNS
+
+- Siti WEB
+	- Valutare se serve la Possibilità di mettere l'inoltro automatico da http a https
+		
+	- Valutare opzione di "clonazione" di un sito
+		- con selezione degli elementi da copiare
+			- dati: copia i file dalla cartella di origine a quella di destinazione
+			- database: copia il database di origine in quello di destinazione
+			- ftp: ...
+- Docker
+	- Pensare alla possibilità di clonare una app
+		- deve essere possibile cambiare nome/percorso
+		- sono mantenute le altre impostazioni (file composer e impostazioni backup)
+		- l'app nata da clonazione non sarà attivata
+
+- Funzionalità Schedulazione
+	- Pensare a fattibilità di gestire una pagina "Schedulazione" in cui permettere di schedulare l'esecuzione di script
+		- Ogni task può essere schedulato con le medesime regole previste dallo cron;
+		- Valutare se lasciare completamente libero il percorso dello script o se limitarlo solo ad alcune cartelle;
+		- valutare la tipologia di script lanciabili;
+		- valutare l'utente con vengono lanciati (uno uguale per tutti, root, o specificato per ogni task);
+		- Interfaccia
+			- Elenco dei task impostati con le relative informazioni
+				- utente creazione
+				- percorso
+				- nome script
+				- pianificazione
+				- Status
+			- possibilità di filtrare i dati
+			- Tasti "Nuovo Task", "Modifica", "Elimina", "Esegui Adesso", "Attiva/Disattiva"
+
+
+
+
+# [FATTO] Appunti 29/12/2026
+- Versione di riferimento: 0.15.7
+
+- [FATTO] Passare a versione 0.18.0
+
+- [FATTO] Siti WEB
+	- [FATTO] possibilità di implementare "Reverse proxy"
+		- possibilità di Bilanciamento del traffico
+		- possibilità di Failover del traffico
+		- possibilità di rewrite
+		- Aggiungere classificazione al sito web da mostrare nell'elenco dei siti filtrabile.
+			- tipo 1: "sito WEB" -> un normale sito web (tipologia già in uso)
+			- tipo 2: "Inoltro Porta" -> un sito che inoltra la porta (tipologia già in uso)
+			- tipo 3: "Proxy: reverse" -> inoltra il traffico ad un server interno. Può eseguire regole di rewrite
+			- tipo 4: "Proxy: Balancer" -> Bilancia il traffico verso uno o più server collegati
+			- tipo 5: "Proxy: FailOver" -> Gestisce più server alternativi a cui inoltrare la richiesta se il principale non è raggiungibile
+
+			- valutare se il "tipo 2" è una tipologia a parte o se può essere paragonato ad un caso specifico del "tipo 3"
+
+	- [FATTO] Valutare per i siti web la possibilità di specificare una porta diversa da quella di default
+		- la porta deve essere una di quelle nell'elenco delle porte permesse
+		- deve essere possibile impostare l'elenco delle porte permesse ad apache
+
+# [FATTO] Appunti 29/12/2026
+- Versione di riferimento: 0.15.6
+
+- [FATTO] Passare a versione 0.15.7
+
+- [FATTO] Pagina "Stato"
+	- [FATTO] Inserire le seguenti informazioni come primo elemento della pagina  (tra "stato del server" e indicatori di stato)
+		- Sistema Operativo
+		- Processore
+		- Presenza di pacchetti da aggiornare
+		- Data e ora di sistema
+
+- [FATTO] Pagina "File"
+	- [FATTO] Possibile mettere indicazione sulla dimensione di una directory?
+		- Se si, aggiungerla
+
+- [FATTO] Pagina "siti web"
+	- [FATTO] Nella lista dei siti inserire colonna "Backups"
+		- Indicare nella colonna la presenza di backup impostati ( ex. "Si (2)" per indicare che sono attivi 2 backup)
+		- Indicare nella colonna data ed l'esito dell'ultimo
+	- [FATTO] Aggiungere presenza backup ed ultimo esito nei filtri
+
+- [FATTO] Pagina "Database"
+	- [FATTO] Nella lista dei database inserire colonna "Backups"
+		- Indicare nella colonna la presenza di backup impostati ( ex. "Si (2)" per indicare che sono attivi 2 backup)
+		- Indicare nella colonna data ed l'esito dell'ultimo
+	- [FATTO] Aggiungere presenza backup ed ultimo esito nei filtri
+
+- [FATTO] Pagina "Docker"
+	- [FATTO] sezione "Nuova app"
+		- Di default non spuntare l'opzione "Avvia subito"
+	- [FATTO] Nella lista delle app inserire colonna "Backups"
+		- Indicare nella colonna la presenza di backup impostati ( ex. "Si (2)" per indicare che sono attivi 2 backup)
+		- Indicare nella colonna data ed l'esito dell'ultimo
+	- [FATTO] Aggiungere presenza backup ed ultimo esito nei filtri
+
+- [FATTO] Pagina "DNS"
+	- [FATTO] Nella lista delle zone inserire colonna "Backups"
+		- Indicare nella colonna la presenza di backup impostati ( ex. "Si (2)" per indicare che sono attivi 2 backup)
+		- Indicare nella colonna data ed l'esito dell'ultimo
+
+
+
+# [FATTO] Appunti 26/12/2026
+- Versione di riferimento: 0.15.5
 - Passare a versione 0.15.6
 
-analisi per implementazione della seguente funzionalità.
-valuta fattibilità elencando eventuali problematiche; poni le domande su aspetti non chiari, poi preparare piano per l'attività
+- [FATTO] Sistema di gestione di backup per i seguenti elementi:
+	- Siti web
+		- backup della cartella del sito
+	- Database
+		- backup del database
+	- Docker
+		- backup della cartella dei dati
+	- DNS
+		- backup dei dati della zona
 
-
-
-	- Sistema di gestione di backup per i seguenti elementi:
-		- Siti web
-			- backup della cartella del sito
-		- Database
-			- backup del database
-		- Docker
-			- backup della cartella dei dati
-		- DNS
-			- backup dei dati della zona
-
-	- Per ogni singolo elemento prevedere una opzione per attivarne il backup
-		- per ogni elemento possono essere schedulati più backup
-			- per ogni backup prevedere le seguenti parametri
-				- Periodicità (manuale, ogni X ore, ogni giorno alle X)
-				- percorso di esecuzione del backup (cartella locale, percorso FTP con credenziali, percorso FTPS con credenziali)
-				- Se creare un achivio compresso o copiare i dati singolarmente
-					- se zippato: data e ora nel nome dell'archivio
-					- se copiati i fle: dentro una sottocartella con data-ora nella destinazione indicata
-				- Ogni backup deve essere salvato in un registro; il registro deve contenere:
-					- entità backup
-					- data/ora esecuzione
-					- dimensione backup
-					- esito
-				- Questo registro backup deve essere visualizzato nella pagina "Backups"
-	- 
-
-
-
-
-
+- [FATTO] Per ogni singolo elemento prevedere una opzione per attivarne il backup
+	- per ogni elemento possono essere schedulati più backup
+		- per ogni backup prevedere le seguenti parametri
+			- Periodicità (manuale, ogni X ore, ogni giorno alle X)
+			- percorso di esecuzione del backup (cartella locale, percorso FTP con credenziali, percorso FTPS con credenziali)
+			- Se creare un achivio compresso o copiare i dati singolarmente
+				- se zippato: data e ora nel nome dell'archivio
+				- se copiati i fle: dentro una sottocartella con data-ora nella destinazione indicata
+			- Ogni backup deve essere salvato in un registro; il registro deve contenere:
+				- entità backup
+				- data/ora esecuzione
+				- dimensione backup
+				- esito
+			- Questo registro backup deve essere visualizzato nella pagina "Backups"
 
 # [FATTO] Appunti 26/12/2026
 - Versione di riferimento: 0.15.4
@@ -151,64 +265,9 @@ valuta fattibilità elencando eventuali problematiche; poni le domande su aspett
 				- "Aggiornamento da file zip";
 				- "Ultima operazione"
 
-# Appunti 23/12/2026
-- Versione di riferimento: 0.15.2
-
-- Docker
-	- Pensare ad una opzione a livello app che permetta di eseguire un backup della cartella dati dell'app
-		- deve essere possibile impostare più backup per singola app
-		- per ogni backup deve essere specificabile
-			- Il periodo di esecuzione (ogni X ore, all'ora X, ecc)
-			- il percorso in cui eseguire la copia
-				- Può essere un percorso locale / un percorso FTP / un percorso FTPS
-			- Se creare un achivio zippato o copiare i file
-				- se zippato: data e ora nel nome dello zip
-				- se copiati i fle: dentro una cartella con data-ora nella destinazione indicata
-			- Quante copie di backup mantenere
-			- Lista dei backup eseguiti con data/ora, dimensione ed esito
-		- Questi backup dovranno essere visualizzati all'interno della pagina "BACKUPs" una volta implementata
-			- devono essere filtrati
-			- devono poter essere attivati o disattivati
-			- si può richiamare la scheda per modificare le impostazioni
-
-	- Pensare alla possibilità di clonare una app
-		- deve essere possibile cambiare nome/percorso
-		- sono mantenute le altre impostazioni (file composer e impostazioni backup)
-		- l'app nata da clonazione non sarà attivata
-
-- Funzionalità Schedulazione
-	- Pensare a fattibilità di gestire una pagina "Schedulazione" in cui permettere di schedulare l'esecuzione di script
-		- Ogni task può essere schedulato con le medesime regole previste dallo cron;
-		- Valutare se lasciare completamente libero il percorso dello script o se limitarlo solo ad alcune cartelle;
-		- valutare la tipologia di script lanciabili;
-		- valutare l'utente con vengono lanciati (uno uguale per tutti, root, o specificato per ogni task);
-		- Interfaccia
-			- Elenco dei task impostati con le relative informazioni
-				- utente creazione
-				- percorso
-				- nome script
-				- pianificazione
-				- Status
-			- possibilità di filtrare i dati
-			- Tasti "Nuovo Task", "Modifica", "Elimina", "Esegui Adesso", "Attiva/Disattiva"
-	
-- Pagina Backup
-	- appunti preliminari
-		- Interfaccia
-			- Elenco dei backup impostati, con i relativi dati:
-				- Tipo Elemento (es. "app docker", "cartella ftp", ecc..) 
-				- Utente creazione
-				- Pianificazione
-				- Data ed esito ultimo backup
-				- status
-				- destinazione
-				- file backup (zip, copia file, ecc..)
-				- dimensione backup
-			- Filtri vari
-			- Comandi vari
 
 
-# Appunti 23/12/2026
+# [FATTO] Appunti 23/12/2026
 - Versione di riferimento: 0.15.0
 
 - [FATTO] Passare a versione 0.15.1
@@ -221,7 +280,7 @@ valuta fattibilità elencando eventuali problematiche; poni le domande su aspett
 	- [FATTO] per gli utenti amministratori
 		- nella scheda dell'utente ftp mostrare l'informazione che la scadenza è stata prorogata o meno
 
-# Appunti 23/12/2026
+# [FATTO] Appunti 23/12/2026
 - Versione di riferimento: 0.13.0
 
 - [FATTO] Account utente
@@ -268,38 +327,14 @@ valuta fattibilità elencando eventuali problematiche; poni le domande su aspett
 	
 
 
-# 1. Implementazione dei Servizi
+# 1. [FATTO] Implementazione dei Servizi
 
-## 1.0 Pagina STATO
-	- Aggiungere le informazioni sull'host
-		- Nome Host
-		- Sistema Operativo
-		- Kernel and CPU
-		- Processor information
-		- Sintesi Docker: n° app totali, n° attive
-		- Sintesi DNS: n° zone
-	- Modifica i seguenti:
-		- Memoria: indicare q.tà libera e totale
-		- Siti: n° totali, n° "di inoltro"
-	- Riorganizza gli elementi per non occupare troppo spazio
-		
+## 1.1 [FATTO] SITI WEB
 
-
-
-## 1.1 SITI WEB
-- Valutare opzione di "clonazione" di un sito
-	- con selezione degli elementi da copiare
-		- dati: copia i file dalla cartella di origine a quella di destinazione
-		- database: copia il database di origine in quello di destinazione
-		- ftp: ...
 - [FATTO] Prevedere possibilità di utilizzare SSL con certificati autofirmati
 - [FATTO]  Prevedere possibilità di impostare la root del sito differente dalla cartella di default (deve essere comunque una sua sottodirectory)
 - [FATTO] Prevedere un campo in cui inserire l'elenco dei pacchetti necessari per il funzionamento del sito.
 	- Implementare controllo che siano installati, elencando quelli mancanti
-		
-- Servizio Proxy sito web
-	- inoltro a sito su indirizzo esterno al server
-	
 - [FATTO]  Creazione nuovo sito
 	- Mettere opzione per creare utente FTP
 			
@@ -335,9 +370,6 @@ valuta fattibilità elencando eventuali problematiche; poni le domande su aspett
 	- Attivo/Disattivato
 	- Permettere personalizzazione tutti questi in base al mittente (sia esso a livello di domonio (@xxx) o di specifico indifizzo (io@me.local)
 	
-## 1.5 DOCKER
-	 
-	 > TBD
 
 ## 1.6 Nuove Funzionalità
 
@@ -349,52 +381,18 @@ valuta fattibilità elencando eventuali problematiche; poni le domande su aspett
 	
 
 
-### 1.6.x BACKUP
-	- Punto da definire e approfondire; per il momento considerare mera nota
-	- Implementazione di un sistema di backup che permetta a cadenza impostata di eseguire un salvataggio delle informazioni
-	- Per ogni task di backup deve essere possibile:
-		- Definire cosa vi è incluso
-		- dove il backup deve essere fatto (percorso interno, esterno FTP/FTPS, esterno ssh, ecc)
-		- La cadenza di esecuzione
-		- Il tempo di conservazione delle copie
-		(- Poter specificare un percorso esterno in cui archiviare i backup)
-	
-	
-	- Ogni sito, database, cartella di posta deve avere le proprie impostazioni di bakup
-	- Deve essere possibile anche il backuo 
-	
-	- Il sistema deve essere personalizzabile per singolo elemento i quali possono avere tempistiche e conservazioni differenti
 		
 		
 	
-# 2. Implementazioni nel Pannello di amministrazione
+# 2. [FATTO] Implementazioni nel Pannello di amministrazione
 
 ## 2.0 [FATTO] Modifiche di base
 	- [FATTO] Modificare interfaccia in modo che la barra del menu rimanga sempre visibile in alto anche quando si scorre in basso la pagina
 	- 
 
 
-## 2.1 STATO 13
+## 2.1 [FATTO] STATO
 	- [FATTO] Implementare opzioni per stoppare, avviare o riavviare i vari servizi;
-	- (valutare) raggruppare i servizi per tipologia; prevedre le seguenti tipologie:
-		- Sistema:
-			- SSH
-			- pannello
-			- DKIM
-			- Fail2ban
-			- Webmin
-			- Database
-			
-		- Web server:
-			- Web Server
-			- PHP 8.4
-		- Posta:
-			- Posta (SMTP)
-			- Posta (IMAP)
-		- altri
-			- FTP
-			- Docker
-			- DNS
 
 ## 2.1 [FATTO] SITI WEB
 - [FATTO]  Aggiungere spazio occupato dai vari siti web con dettaglio: spazio totale, spazio sito, spazio logs
