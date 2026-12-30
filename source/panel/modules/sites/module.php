@@ -295,6 +295,8 @@ function sites_du(bool $refresh = false): array {
     }
     return [$out, $time];
 }
+/** Testo per le celle strette: un nome lungo (dominio, database, indirizzo) può andare a capo dopo . _ / : */
+function sites_wrap(string $s): string { return preg_replace('~[._/:]+~', '$0<wbr>', h($s)); }
 function sites_bytes(int $b): string {
     foreach (['GB' => 1073741824, 'MB' => 1048576, 'KB' => 1024] as $u => $v) {
         if ($b >= $v) return number_format($b / $v, $b >= 10 * $v ? 0 : 1, ',', '.') . ' ' . $u;
@@ -396,17 +398,17 @@ return [
                 $space = $d === null ? '<td colspan="3" class="muted">—</td>'
                     : '<td class="num">' . h(sites_bytes($d[0])) . '</td><td class="num">' . h(sites_bytes($d[1])) . '</td><td class="num"><b>' . h(sites_bytes($d[0] + $d[1])) . '</b></td>';
                 $url = sites_url($s);
-                $rows .= '<tr' . $attrs . '><td><a href="/sites/view?fqdn=' . h(urlencode($s['FQDN'])) . '"><b>' . h($s['FQDN']) . '</b></a>'
-                    . '<br><small>' . h($s['ALIASES'] ?? '') . '</small></td>'
+                $rows .= '<tr' . $attrs . '><td><a href="/sites/view?fqdn=' . h(urlencode($s['FQDN'])) . '"><b>' . sites_wrap($s['FQDN']) . '</b></a>'
+                    . '<br><small>' . sites_wrap($s['ALIASES'] ?? '') . '</small></td>'
                     . '<td>' . sites_kind_badge($s) . '</td>'
-                    . '<td>' . h(sites_php_label($s)) . (($sb = sites_state_badge(sites_kind($s), $states[$s['FQDN']] ?? [])) !== '' ? '<br>' . $sb : '') . '</td>'
+                    . '<td>' . sites_wrap(sites_php_label($s)) . (($sb = sites_state_badge(sites_kind($s), $states[$s['FQDN']] ?? [])) !== '' ? '<br>' . $sb : '') . '</td>'
                     . '<td>' . sites_ssl_badge($s) . (($s['PORT'] ?? '') !== '' ? '<br><small>porta ' . h($s['PORT']) . '</small>' : '') . '</td>'
                     . $space
                     . (($dbb = sites_db_bytes($s, $dbs)) === null ? '<td class="num muted">—</td>'
-                        : '<td class="num">' . h(sites_bytes($dbb)) . '<br><small class="muted">' . h(str_replace(' ', ', ', $s['DB'])) . '</small></td>')
+                        : '<td class="num">' . h(sites_bytes($dbb)) . '<br><small class="muted names">' . str_replace(' ', '<br>', sites_wrap($s['DB'])) . '</small></td>')
                     . bk_col('site', $s['FQDN'])
                     . '<td>' . badge(($s['ENABLED'] ?? 'yes') === 'yes') . '</td>'
-                    . '<td><a href="' . h($url) . '" target="_blank" rel="noopener">apri ↗</a></td></tr>';
+                    . '<td class="nowrap"><a href="' . h($url) . '" target="_blank" rel="noopener">apri ↗</a></td></tr>';
             }
             if ($rows === '') $rows = '<tr><td colspan="12" class="muted">Nessun sito.' . (can_route('GET /sites/new') ? ' Creane uno con il pulsante qui sopra.' : '') . '</td></tr>';
             page('Siti web', (can_route('GET /sites/new') ? '<p><a class="btn primary" href="/sites/new">+ Nuovo sito</a></p>' : '') . '
@@ -420,9 +422,9 @@ return [
                 ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attivo', 'off' => 'sospeso']],
                 ['key' => 'dim', 'label' => 'Dimensione totale (MB)', 'type' => 'range', 'unit' => 1048576],
                 ...bk_col_filters(),
-            ]) : '') . '<table id="sites-table"><tr><th>Sito</th><th>Tipo</th><th>PHP / destinazione</th><th>Protocollo</th>
+            ]) : '') . '<div class="table-x"><table id="sites-table"><tr><th>Sito</th><th>Tipo</th><th>PHP / destinazione</th><th>Protocollo</th>
 <th class="num" title="httpdocs">Sito</th><th class="num" title="logs">Log</th><th class="num">Totale</th><th class="num" title="database del sito">Database</th>' . bk_col_head() . '<th>Stato</th><th></th></tr>'
-                . $rows . '</table>
+                . $rows . '</table></div>
 <p class="muted">Spazio su disco: «Sito» è la cartella httpdocs, «Log» la cartella logs, «Totale» la loro somma.
 «Database» è la dimensione dei database del sito (dati e indici, letta ora da MariaDB) e non è compresa nel totale. Sito e log calcolati '
                 . ($duTime ? 'alle ' . h(date('H:i', $duTime)) : '—') . ' (si aggiorna ogni 10 minuti). '

@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 30/12/2026 - pannello versione **0.18.0**
+Ultimo aggiornamento: 30/12/2026 - pannello versione **0.18.1**
 
 ---
 
@@ -84,7 +84,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → **0.18.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → 0.18.0 → **0.18.1**.
 
 ## 6. Decisioni per area
 
@@ -450,3 +450,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.16.0 | Tipi di sito con colonna e filtro: Sito WEB, Inoltro Porta, Proxy reverse, Balancer e FailOver. Server collegati con stato, controllo periodico e prova; regole di rewrite; certificati interni autofirmati con impronta. Ripristino automatico di Apache dopo un errore, blocco dei siti che richiamano sé stessi, intestazioni non falsificabili. Backup dei siti con le impostazioni |
 | 0.17.0 | Porta dei siti al posto di 80 e 443, da un elenco di porte ammesse in Sistema → Apache: apertura e chiusura automatica in Apache e nel firewall, rinvio dalla porta 80, filtro «Porta» nell'elenco dei siti. Le app Docker non possono usare queste porte |
 | 0.18.0 | Aggiornamento da file zip: confronto con la versione installata (uguale, più vecchia, più recente) con avvisi e pulsanti adatti; zip senza numero di versione rifiutato. Corretto il falso avviso «non conosce i diritti limitati» che poteva comparire mentre l'aggiornamento era in corso |
+| 0.18.1 | Corretto l'elenco dei siti: con nomi lunghi (database, dominio, alias, destinazione) la tabella usciva dal riquadro e «apri» finiva fuori schermo. I nomi ora vanno a capo e, se non basta, la tabella scorre nel riquadro |

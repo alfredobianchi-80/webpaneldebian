@@ -116,6 +116,9 @@ form.console .prompt { font-family: ui-monospace, monospace; color: var(--muted)
 form.console input { flex: 1; margin: 0; font-family: ui-monospace, monospace; }
 .brand .version { font-size: 11px; font-weight: 600; color: #93c5fd; background: #1f2937; border-radius: 10px; padding: 2px 7px; margin-left: 4px; vertical-align: 2px; }
 td.num, th.num { text-align: right; white-space: nowrap; }
+td.num .names { white-space: normal; display: inline-block; max-width: 150px; }
+/* Se una tabella resta comunque troppo larga scorre nel riquadro, non fuori dalla pagina */
+.table-x { overflow-x: auto; }
 
 input.invalid, select.invalid, textarea.invalid { border-color: #dc2626; box-shadow: 0 0 0 2px #fecaca; }
 .form-errors ul { margin: 6px 0 0; padding-left: 20px; }
