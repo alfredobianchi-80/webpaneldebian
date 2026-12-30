@@ -109,19 +109,24 @@ function sys_page_updates(): string {
 <p class="muted">Copia i nuovi file nella cartella di origine (la cartella <code>source</code>), poi premi il pulsante:
 viene rilanciato <code>panel/install-panel.sh</code> da quella cartella. Durante l\'aggiornamento il pannello può non
 rispondere per qualche secondo.</p>')
-        . ($problem !== '' ? '<div class="flash warn"><strong>Aggiornamento non disponibile:</strong> ' . h($problem) . '</div>' : '')
+        . ($problem !== '' && !$running ? '<div class="flash warn"><strong>Aggiornamento non disponibile:</strong> ' . h($problem) . '</div>' : '')
         . ($problem === '' && !$running ? button_form('/system/update', [], $newer ? 'Aggiorna pannello alla ' . $avail : 'Reinstalla pannello', $newer ? 'primary' : '',
             'Rilanciare install-panel.sh da ' . ($src['source'] ?? '') . '?') : '');
 
     // ---------------------------------------------- aggiornamento da file zip
+    // Mentre viene applicato, lo zip in attesa sta per essere cancellato: il riepilogo sarebbe incompleto
+    $applying = $running && $job['name'] === 'source-apply';
     $sum = ['file' => [], 'step' => []];
-    foreach (helper_rows(['sys', 'upload-summary']) as $r) {
+    foreach ($applying ? [] : helper_rows(['sys', 'upload-summary']) as $r) {
         if ($r[0] === 'file' && count($r) >= 3) $sum['file'][] = [$r[1], $r[2]];
         elseif ($r[0] === 'step' && count($r) >= 5) $sum['step'][] = ['id' => $r[1], 'installed' => $r[2] === 'yes', 'changed' => $r[3] === 'yes', 'name' => $r[4]];
         elseif (count($r) >= 2) $sum[$r[0]] = $r[1];
     }
     $pending = isset($sum['version']);
-    if ($pending) {
+    if ($applying) {
+        $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip</h2>
+<p><span class="badge run">Aggiornamento in corso</span> L\'avanzamento è in <a href="#job">Ultima operazione</a>. Per qualche secondo il pannello può non rispondere.</p></section>';
+    } elseif ($pending) {
         $files = '';
         foreach ($sum['file'] as [$kind, $path]) $files .= '<li>' . ($kind === 'new' ? '<span class="badge run">nuovo</span> ' : '') . '<code>' . h($path) . '</code></li>';
         $steps = '';
@@ -132,21 +137,37 @@ rispondere per qualche secondo.</p>')
                 . '<code>' . h($script) . '</code> (' . h($st['name']) . ')' . ($st['changed'] ? ' <span class="badge run">cambiato</span>' : '') . '</label>';
         }
         $uprob = ($sum['problem'] ?? '-') !== '-' ? $sum['problem'] : '';
+        [$new, $n, $rel] = [$sum['version'], count($sum['file']), $sum['relation'] ?? '-'];
+        $nf = $n === 1 ? '1 file è diverso' : "$n file sono diversi";
+        // [etichetta accanto alla versione, avviso, pulsante, classe del pulsante, richiesta di conferma]
+        $copy = 'I file della cartella di origine vengono sostituiti (ne viene salvata una copia).';
+        [$tag, $note, $apply, $class, $confirm] = match (true) {
+            $rel === 'same' && $n === 0 => ['<span class="badge">già installata</span>', '<strong>Versione già installata, nessun file cambiato.</strong> Non c\'è nulla da aggiornare: puoi scartare lo zip.
+Reinstallare serve solo a riparare il pannello o a rilanciare uno script.', 'Reinstalla comunque', '', "La versione $new è già installata. Reinstallarla comunque?"],
+            $rel === 'same' => ['<span class="badge warn">stessa versione</span>', '<strong>Stesso numero di versione, ma ' . $nf . '</strong> dalla cartella di origine. Controlla l\'elenco qui sotto prima di applicare.',
+                'Applica comunque', 'warn', "Lo zip ha la stessa versione installata ($new), ma $nf. Applicarlo comunque? $copy"],
+            $rel === 'older' => ['<span class="badge warn">più vecchia</span>', '<strong>Stai tornando dalla ' . h($installed) . ' alla ' . h($new) . '.</strong> Le funzioni aggiunte dopo la ' . h($new)
+                . ' non saranno più disponibili, e ciò che è stato configurato con quelle funzioni può non funzionare.', "Torna alla versione $new", 'warn', "Tornare dalla versione $installed alla $new? $copy"],
+            default => [$rel === 'newer' ? '<span class="badge ok">più recente</span>' : '', '', 'Applica aggiornamento', 'primary', "Applicare l'aggiornamento? $copy"],
+        };
+        $discard = button_form('/system/upload-discard', [], 'Scarta lo zip', $apply === 'Reinstalla comunque' ? 'primary' : 'small', 'Scartare lo zip caricato?');
         $zipBox = '<section class="card" id="upload"><h2>Aggiornamento da file zip: in attesa di conferma</h2>
-<dl><dt>Versione nello zip</dt><dd>' . h($sum['version']) . (version_compare($sum['version'], $installed, '>') ? ' <span class="badge ok">più recente</span>' : '') . '</dd>
+<dl><dt>Versione nello zip</dt><dd>' . h($new) . ' ' . $tag . '</dd>
 <dt>Versione installata</dt><dd>' . h($installed) . '</dd>
 <dt>Caricato il</dt><dd>' . h($sum['received'] ?? '') . '</dd>
-<dt>Cartella di origine</dt><dd><code>' . h($sum['source'] ?? '-') . '</code></dd></dl>
-<details><summary>File nuovi o cambiati: ' . count($sum['file']) . '</summary><ul class="files">' . ($files ?: '<li class="muted">nessuno</li>') . '</ul></details>'
+<dt>Cartella di origine</dt><dd><code>' . h($sum['source'] ?? '-') . '</code></dd></dl>'
             . ($uprob !== '' ? '<div class="flash warn"><strong>Aggiornamento non possibile:</strong> ' . h($uprob) . '</div>' : '')
-            . only('/system/upload-apply', '<form method="post" action="/system/upload-apply" data-busy data-confirm="Applicare l\'aggiornamento? I file della cartella di origine vengono sostituiti (ne viene salvata una copia).">' . csrf_field() . '
+            . ($uprob === '' && $note !== '' ? '<div class="flash warn">' . $note . '</div>' : '')
+            . '<details><summary>File nuovi o cambiati: ' . count($sum['file']) . '</summary><ul class="files">' . ($files ?: '<li class="muted">nessuno</li>') . '</ul></details>'
+            . ($apply === 'Reinstalla comunque' ? $discard : '')
+            . only('/system/upload-apply', '<form method="post" action="/system/upload-apply" data-busy data-confirm="' . h($confirm) . '">' . csrf_field() . '
 <h3>Script da rilanciare</h3>' . ($steps !== '' ? '<div class="stack">' . $steps . '</div>' : '<p class="muted">Nessun componente installato oltre al pannello.</p>') . '
 <p class="muted">Sono proposti gli script cambiati dei componenti installati: aggiornano configurazione e database del
 componente. Lo script 01 (SSH e firewall) non viene mai rilanciato da qui. Alla fine viene sempre aggiornato il pannello.
 Prima di copiare i file viene salvata una copia della cartella di origine in <code>/var/backups/server-setup</code>
 (ultime 10); <code>config/server.conf</code> non viene mai toccato.</p>
-<div class="buttons"><button class="btn primary"' . ($running || $uprob !== '' ? ' disabled' : '') . '>Applica aggiornamento</button></div></form>')
-            . button_form('/system/upload-discard', [], 'Scarta lo zip', 'small', 'Scartare lo zip caricato?') . '</section>';
+<div class="buttons"><button class="btn ' . $class . '"' . ($running || $uprob !== '' ? ' disabled' : '') . '>' . h($apply) . '</button></div></form>')
+            . ($apply === 'Reinstalla comunque' ? '' : $discard) . '</section>';
     } else {
         $zipBox = only('/system/upload', '<section class="card" id="upload"><h2>Aggiornamento da file zip</h2>
 <form method="post" action="/system/upload" enctype="multipart/form-data" data-busy>' . csrf_field() . '
@@ -376,7 +397,7 @@ return [
             $r = helper(['sys', 'upload-receive'], (string)file_get_contents($f['tmp_name']));
             @unlink($f['tmp_name']);
             audit('Caricamento zip di aggiornamento', (string)$f['name'], $r['ok']);
-            if ($r['ok']) flash('ok', 'Zip caricato e controllato: verifica il riepilogo e applica l\'aggiornamento.');
+            if ($r['ok']) flash('ok', 'Zip caricato e controllato: controlla il riepilogo qui sotto.');
             else flash('error', 'Zip non accettato.', trim($r['err'] ?: $r['out']));
             redirect(sys_tab_url('updates', 'upload'));
         },

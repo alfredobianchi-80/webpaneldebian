@@ -113,12 +113,17 @@ source_problem() {
   done
 }
 
-# Prima della 0.12.0 il pannello non conosce i gruppi: tornando indietro gli utenti con
-# diritti limitati diventerebbero amministratori. Stampa il motivo se la versione non va bene.
-downgrade_problem() {
+RE_VERSION='^[0-9]+\.[0-9]+\.[0-9]+$'
+# Versione scritta in un file VERSION; vuota se il file manca o non contiene un numero di versione
+read_version() { local v; v="$(cat "$1" 2>/dev/null || true)"; [[ ! "$v" =~ $RE_VERSION ]] || printf '%s\n' "$v"; }
+
+# Stampa il motivo se la versione non si può installare. Prima della 0.12.0 il pannello non conosce
+# i gruppi: tornando indietro gli utenti con diritti limitati diventerebbero amministratori.
+version_problem() {
   local new="$1" cli=/opt/server-panel/bin/panel-user.php list
+  [[ -n "$new" ]] || { echo "numero di versione mancante o non leggibile (file panel/VERSION)"; return; }
   [[ -f "$cli" && -f /opt/server-panel/app/perms.php ]] || return 0
-  if [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && dpkg --compare-versions "$new" ge 0.12.0; then return 0; fi
+  if dpkg --compare-versions "$new" ge 0.12.0; then return 0; fi
   list="$(cd / && runuser -u panel -- php "$cli" limited)" || { echo "impossibile leggere gli utenti del pannello: non installo una versione precedente alla 0.12.0"; return; }
   [[ -z "$list" ]] || echo "la versione $new non conosce i diritti limitati: questi utenti diventerebbero amministratori: $(xargs <<<"$list"). Eliminali prima di tornare indietro"
 }
@@ -245,7 +250,7 @@ case "$cmd" in
   panel-source)
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
     prob="$(source_problem "$src")"
-    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$src/panel/VERSION" 2>/dev/null || true)")"
+    [[ -n "$prob" ]] || prob="$(version_problem "$(read_version "$src/panel/VERSION")")"
     printf 'source\t%s\n' "${src:--}"
     printf 'source_version\t%s\n' "$(cat "$src/panel/VERSION" 2>/dev/null || echo -)"
     printf 'installed_version\t%s\n' "$(cat /opt/server-panel/VERSION 2>/dev/null || echo -)"
@@ -254,7 +259,7 @@ case "$cmd" in
   panel-update)
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
     prob="$(source_problem "$src")"
-    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$src/panel/VERSION" 2>/dev/null || true)")"
+    [[ -n "$prob" ]] || prob="$(version_problem "$(read_version "$src/panel/VERSION")")"
     [[ -z "$prob" ]] || die "Aggiornamento non possibile: $prob"
     info "Aggiornamento del pannello da $src (versione $(cat "$src/panel/VERSION" 2>/dev/null || echo ?))"
     # exec: install-panel.sh sovrascrive anche questo script in /opt/server-setup
@@ -279,6 +284,11 @@ case "$cmd" in
     [[ -n "$inst" ]] || die "Nello zip non c'è panel/install-panel.sh: comprimi la cartella source"
     sub="${inst%panel/install-panel.sh}"; sub="${sub%/}"
     grep -qxF "${sub:+$sub/}lib/common.sh" <<<"$names" || die "Nello zip manca lib/common.sh: comprimi la cartella source completa"
+    # Il numero di versione serve per il confronto con quella installata: senza, lo zip non è accettato
+    pat="${sub:+$sub/}panel/VERSION"; pat="${pat//[/[[]}"   # unzip legge [ come carattere jolly
+    new="$(unzip -p "$zip" "$pat" 2>/dev/null | head -c 64 | tr -d '\0' || true)"
+    [[ "$new" =~ $RE_VERSION ]] || die "Nello zip manca il numero di versione (file panel/VERSION): comprimi la cartella source completa"
+    rm -f "$UPD_DIR/base"
     rm -rf "${UPD_DIR:?}/staging"
     install -d -m 700 "$UPD_DIR" "$UPD_DIR/staging"
     unzip -q -o "$zip" -d "$UPD_DIR/staging" || die "Scompattazione non riuscita"
@@ -289,21 +299,30 @@ case "$cmd" in
     chown -R root:root "$UPD_DIR/staging"; chmod -R go-w "$UPD_DIR/staging"
     echo "$base" >"$UPD_DIR/base"
     date '+%F %T' >"$UPD_DIR/received"
-    ok "Zip controllato: versione $(cat "$base/panel/VERSION" 2>/dev/null || echo ?), in attesa di conferma" ;;
+    ok "Zip controllato: versione $new, in attesa di conferma" ;;
 
   upload-summary)
-    # Righe: version <v>, installed <v>, received <data>, source <cartella>,
+    # Righe: version <v>, installed <v>, relation <newer|same|older|->, received <data>, source <cartella>,
     #        problem <testo|->, file <new|changed> <percorso>, step <nn> <installato yes|no> <cambiato yes|no> <nome>
     base="$(staged_base)"
     [[ -n "$base" && -d "$base" ]] || exit 0
     src="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
-    printf 'version\t%s\n' "$(cat "$base/panel/VERSION" 2>/dev/null || echo -)"
-    printf 'installed\t%s\n' "$(cat /opt/server-panel/VERSION 2>/dev/null || echo -)"
+    # Letta una volta sola: source-apply può cancellare l'area di prova mentre si prepara il riepilogo
+    new="$(read_version "$base/panel/VERSION")"
+    [[ -n "$new" || -n "$(staged_base)" ]] || exit 0
+    cur="$(read_version /opt/server-panel/VERSION)"
+    if [[ -z "$new" || -z "$cur" ]]; then rel=-
+    elif dpkg --compare-versions "$new" gt "$cur"; then rel=newer
+    elif dpkg --compare-versions "$new" lt "$cur"; then rel=older
+    else rel=same; fi
+    printf 'version\t%s\n' "${new:--}"
+    printf 'installed\t%s\n' "${cur:--}"
+    printf 'relation\t%s\n' "$rel"
     printf 'received\t%s\n' "$(cat "$UPD_DIR/received" 2>/dev/null || echo -)"
     printf 'source\t%s\n' "${src:--}"
     if [[ -z "$src" ]]; then prob="cartella di origine non registrata: lancia una volta install-panel.sh dalla cartella copiata sul server"
     else prob="$(source_problem "$src" | grep -v 'non appartiene a root o è modificabile da altri utenti: esegui' || true)"; fi
-    [[ -n "$prob" ]] || prob="$(downgrade_problem "$(cat "$base/panel/VERSION" 2>/dev/null || true)")"
+    [[ -n "$prob" ]] || prob="$(version_problem "$new")"
     printf 'problem\t%s\n' "${prob:--}"
     declare -A changed=()
     while IFS= read -r f; do
@@ -331,7 +350,7 @@ case "$cmd" in
     # I file dentro la cartella vengono resi di root qui sotto; le cartelle superiori devono già essere sicure
     prob="$(source_problem "$src" | grep -v 'non appartiene a root o è modificabile da altri utenti: esegui' || true)"
     [[ -z "$prob" ]] || die "Cartella di origine non sicura: $prob"
-    prob="$(downgrade_problem "$(cat "$base/panel/VERSION" 2>/dev/null || true)")"
+    prob="$(version_problem "$(read_version "$base/panel/VERSION")")"
     [[ -z "$prob" ]] || die "Aggiornamento non possibile: $prob"
     steps=()
     for k in "$@"; do
@@ -353,7 +372,8 @@ case "$cmd" in
     prob="$(source_problem "$src")"
     [[ -z "$prob" ]] || die "Cartella di origine non sicura: $prob"
     ok "File aggiornati (versione $(cat "$src/panel/VERSION" 2>/dev/null || echo ?)); config/server.conf non toccato"
-    rm -rf "${UPD_DIR:?}/staging" "$UPD_DIR/base" "$UPD_DIR/received" "$UPD_DIR/upload.zip"
+    rm -f "$UPD_DIR/base"   # per primo: da qui il pannello non vede più uno zip in attesa
+    rm -rf "${UPD_DIR:?}/staging" "$UPD_DIR/received" "$UPD_DIR/upload.zip"
     for k in "${steps[@]}"; do
       step "Rilancio di ${STEP_SCRIPT[$k]} (${STEP_NAME[$k]})"
       ASSUME_YES=yes bash "$src/${STEP_SCRIPT[$k]}" || die "${STEP_SCRIPT[$k]} non è terminato correttamente: aggiornamento del pannello non eseguito"

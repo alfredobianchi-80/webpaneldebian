@@ -190,6 +190,17 @@ mai rilanciato da qui). Con «Applica aggiornamento»: copia di sicurezza della 
 `/var/backups/server-setup` (ultime 10), copia dei nuovi file (i file non presenti nello zip restano;
 `config/server.conf` non viene mai toccato), rilancio degli script scelti e aggiornamento del pannello.
 
+Il riepilogo confronta la versione dello zip con quella installata (dalla 0.18.0). Uno zip senza numero di versione
+(`panel/VERSION`) non è accettato.
+
+| Zip caricato | Che cosa propone il pannello |
+|--------------|------------------------------|
+| Più recente | «Applica aggiornamento» |
+| Stessa versione, file identici | scartare lo zip; «Reinstalla comunque» serve a riparare il pannello o a rilanciare uno script |
+| Stessa versione, file diversi | avviso con il numero di file diversi e «Applica comunque» |
+| Più vecchia | avviso e «Torna alla versione ...»: le funzioni aggiunte dopo non sono più disponibili |
+| Precedente alla 0.12.0, con utenti limitati | nulla: è bloccato (vedi «Utenti con diritti limitati») |
+
 `install-panel.sh` ricorda la cartella da cui è stato lanciato (`/etc/server-setup/panel-source`). Per aggiornare
 il pannello dal pannello stesso basta copiare i nuovi file in quella cartella e premere «Aggiorna pannello» in
 Sistema. Per sicurezza la cartella e i suoi file devono appartenere a root e non essere modificabili da altri utenti
