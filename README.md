@@ -3,11 +3,12 @@
 </p>
 
 Script Bash che configurano un server **Debian 12 o 13** e un **pannello web** in italiano per gestirlo: siti, proxy, database,
-posta, FTP, Docker, DNS e backup. Si installano solo i servizi che servono. Il pannello usa gli
+posta, FTP, Docker, DNS, script pianificati e backup. Si installano solo i servizi che servono. Il pannello usa gli
 stessi script disponibili da terminale.
 
 **[Installazione](#installazione)** ·
 **[Il pannello](#il-pannello)** ·
+**[Schedulazione](#schedulazione)** ·
 **[Backup](#backup)** ·
 **[Servizi](#servizi)** ·
 **[Come funziona](#come-funziona)** ·
@@ -68,7 +69,7 @@ Per configurare tutto a mano vedi [Preparazione a mano](source/README.md#prepara
 | [![Server collegati a un sito Balancer, con peso, stato e regole di rewrite](Documentazione/immagini/proxy.png)](Documentazione/immagini/proxy.png) | [![Porte ammesse per i siti oltre a 80 e 443, aperte o chiuse](Documentazione/immagini/porte.png)](Documentazione/immagini/porte.png) |
 | Server collegati con stato e prova di collegamento, regole di rewrite e reindirizzamento | Porte ammesse oltre a 80 e 443, aperte solo quando un sito le usa |
 
-La scheda di ogni sito riunisce versione PHP, HTTPS, moduli necessari, `.htaccess`, account FTP, database, log e backup.
+La scheda di ogni sito riunisce versione PHP, HTTPS, moduli necessari, `.htaccess`, account FTP, database, log, backup e script pianificati.
 Gli elenchi di siti, database, app Docker e zone DNS mostrano anche l'esito dell'ultimo backup e si possono filtrare.
 
 La pagina Stato segnala i pacchetti Debian da aggiornare, con quelli di sicurezza in evidenza. Gli utenti del pannello hanno gruppi
@@ -91,9 +92,18 @@ Con le regole si riscrivono i percorsi o si reindirizzano i visitatori. Opzioni 
 
 ## Schedulazione
 
-Esegue a orari fissi i file PHP di un sito, con lo stesso utente e gli stessi limiti del sito, e script generali: comandi o indirizzi web da
-chiamare. Ogni X minuti od ore, ogni giorno, in alcuni giorni della settimana o una volta al mese. Il registro conserva esito e output di ogni
-esecuzione; se una non riesce, l'avviso compare nella pagina Stato. Dettagli in [Schedulazione](source/README.md#schedulazione).
+Si eseguono script a orari fissi, dalla pagina *Schedulazione* o, per un sito, dalla sua scheda.
+
+![Script pianificati di siti e generali, con orario, ultimo esito e stato](Documentazione/immagini/schedulazione.png)
+
+- **Script di un sito**: un file PHP, eseguito con lo stesso utente, la stessa versione di PHP e gli stessi limiti del sito.
+- **Script generali**: comandi bash oppure un indirizzo web da chiamare. I comandi girano con un utente senza privilegi; come `root`
+  solo se lo scegli.
+- **Quando**: ogni X minuti od ore, ogni giorno, in alcuni giorni della settimana, una volta al mese oppure a mano con «Esegui ora».
+- **Esito**: registro con durata e output. Se uno script non riesce, l'avviso compare in cima alla pagina Stato.
+
+Ogni script ha una durata massima, oltre la quale viene fermato. Tutti i dettagli sono in
+[Schedulazione](source/README.md#schedulazione).
 
 ## Backup
 
@@ -105,7 +115,7 @@ orario, destinazione e numero di copie da conservare.
 - **Quando**: ogni giorno a un'ora, ogni X ore oppure a mano con «Esegui ora».
 - **Dove**: cartella locale, per esempio su un secondo disco, oppure server FTPS o FTP.
 - **Come**: archivio compresso o file singoli; le copie più vecchie si eliminano da sole, solo dopo un backup riuscito.
-- **Esito**: registro con durata, dimensione e messaggi; se un backup non riesce, l'avviso compare nella pagina Stato.
+- **Esito**: registro con durata, dimensione e messaggi; se un backup non riesce, l'avviso compare in cima alla pagina Stato.
 
 Posta, certificati e configurazione del server non sono compresi. Il ripristino si fa da terminale, seguendo
 [i passi per ogni tipo di elemento](source/README.md#ripristinare-una-copia).
@@ -148,7 +158,7 @@ flowchart TB
     B["Browser<br>da un IP ammesso"] -->|"HTTPS, porta 8085"| P["Pannello PHP<br>utente «panel», senza privilegi"]
     P -->|"sudo, un solo comando"| H["server-panel-helper<br>controlla azione e argomenti"]
     T["Terminale<br>amministratore via SSH"] --> S
-    H --> S["Script di gestione<br>add-site, mail-admin, backup-admin..."]
+    H --> S["Script di gestione<br>add-site, mail-admin, schedule-admin..."]
     S --> W["Siti web<br>Apache, PHP-FPM"]
     S --> D["Database<br>MariaDB"]
     S --> M["Posta<br>Postfix, Dovecot"]
@@ -156,6 +166,7 @@ flowchart TB
     S --> K["App<br>Docker Compose"]
     S --> N["DNS<br>PowerDNS"]
     S --> C["Backup<br>cartella locale, FTPS, FTP"]
+    S --> O["Schedulazione<br>script dei siti e generali"]
 ```
 
 ```text
@@ -179,6 +190,7 @@ webpaneldebian/
 - **Siti**: ognuno ha il proprio pool PHP-FPM, che può accedere solo alle cartelle del sito.
 - **Proxy**: i server con indirizzo pubblico vanno ammessi in modo esplicito; un certificato autofirmato vale solo dopo averne
   confermato l'impronta.
+- **Script pianificati**: solo gli amministratori li creano e li eseguono; chi ha la sola lettura non ne vede comandi né output.
 - **File manager**: ogni operazione gira in un ambiente isolato che contiene solo la cartella aperta.
 - **Docker**: le porte dei container restano su `127.0.0.1` e i file compose pericolosi vengono rifiutati.
 - **Password**: quelle generate dall'installazione non compaiono a video e sono leggibili solo da root.
@@ -195,6 +207,7 @@ webpaneldebian/
 | [Modello di configurazione](source/config/server.conf.example) | ogni impostazione con la sua spiegazione |
 | [Siti e proxy](source/README.md#tipi-di-sito-e-proxy) | tipi di sito, server collegati, regole e porte |
 | [Backup e ripristino](source/README.md#backup) | destinazioni, formati, copie da conservare e passi per il ripristino |
+| [Schedulazione](source/README.md#schedulazione) | script dei siti e generali, orari, limiti e registro |
 | [Presentazione del pannello](Documentazione/Presentazione-pannello-di-controllo.docx) | guida illustrata all'uso, in Word |
 | [Gitea su Docker](Documentazione/Guida-Gitea-Docker.docx) · [OpenProject su Docker](Documentazione/Guida-OpenProject-Docker.docx) | due app installate passo per passo, in Word |
 | [Decisioni di progetto](DECISIONI.MD) | perché le cose sono fatte così |
