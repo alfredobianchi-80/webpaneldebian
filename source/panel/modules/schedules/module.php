@@ -34,6 +34,19 @@ function sc_status(): array {
     foreach (helper_rows(['schedule', 'status']) as $r) if (preg_match('/^(\w+)=(\d+)$/', $r[0], $m)) $s[$m[1]] = (int)$m[2];
     return $s;
 }
+/** Avviso per la pagina Stato: pianificazioni attive con l'ultima esecuzione non riuscita */
+function sc_alert(): string {
+    if (!can_route('GET /schedules') || sc_status()['failed'] === 0) return '';
+    $items = ''; $n = 0;
+    foreach (sc_jobs() as $j) {
+        // Se è di nuovo in corso l'ultimo esito non è più nell'elenco: resta contata da sc_status()
+        if ($j['active'] !== '1' || !in_array($j['status'], ['fail', 'timeout'], true) || ++$n > 5) continue;
+        $items .= '<li>' . h($j['title']) . ' (' . h($j['scope'] === 'site' ? $j['site'] : 'generale') . '): ' . h(SC_STATUS[$j['status']])
+            . ', ' . link_if('/schedules/run?id=' . $j['run'], h(bk_date($j['last']))) . '</li>';
+    }
+    return '<div class="flash error"><strong>Schedulazioni terminate in errore: ' . sc_status()['failed'] . '.</strong> <a href="/schedules?f_esito=fail,timeout">Vedi tutte</a>'
+        . ($items !== '' ? '<ul>' . $items . '</ul>' : '') . '</div>';
+}
 function sc_badge(string $st): string {
     if ($st === '') return '<span class="muted">mai eseguita</span>';
     $cls = ['ok' => ' ok', 'fail' => ' err', 'timeout' => ' err', 'aborted' => ' off'][$st] ?? '';
@@ -174,15 +187,15 @@ return [
             }
             if ($rows === '') $rows = '<tr><td colspan="7" class="muted">Nessuno script pianificato.</td></tr>';
             $new = '';
-            if (can_do('/schedules/job')) {
+            if (can_do('/schedules/job')) {      // sotto l'elenco
                 $opts = '';
                 foreach (sc_sites() as $s) $opts .= '<option>' . h($s) . '</option>';
-                $new = '<section class="card">' . ($opts !== '' ? '<form method="get" action="/schedules/job" class="bk-new"><label>Script PHP del sito <select name="site" required><option value="">scegli…</option>'
+                $new = '<section class="card"><h2>Nuova pianificazione</h2>' . ($opts !== '' ? '<form method="get" action="/schedules/job" class="bk-new"><label>Script PHP del sito <select name="site" required><option value="">scegli…</option>'
                     . $opts . '</select></label><button class="btn primary">Continua</button></form>' : '<p class="muted">Nessun sito con PHP attivo.</p>')
                     . '<div class="buttons"><a class="btn" href="/schedules/job?scope=general">+ Script generale</a></div></section>';
             }
             page('Schedulazione', sc_tabs('/schedules')
-                . ($failed > 0 ? '<div class="flash error"><strong>Pianificazioni attive con l\'ultima esecuzione non riuscita: ' . $failed . '.</strong></div>' : '') . $new . '
+                . ($failed > 0 ? '<div class="flash error"><strong>Pianificazioni attive con l\'ultima esecuzione non riuscita: ' . $failed . '.</strong></div>' : '') . '
 <section class="card">' . ($jobs ? filter_bar('sc-jobs', [
                 ['key' => 'ambito', 'label' => 'Ambito', 'type' => 'multi', 'options' => ['site' => 'siti', 'general' => 'generali']],
                 ['key' => 'sito', 'label' => 'Sito', 'type' => 'text'],
@@ -193,7 +206,7 @@ return [
                 ['key' => 'stato', 'label' => 'Stato', 'type' => 'multi', 'options' => ['on' => 'attiva', 'off' => 'disattivata', 'susp' => 'sito sospeso']],
                 ['key' => 'utente', 'label' => 'Creata da', 'type' => 'multi', 'options' => filter_options(array_column($jobs, 'by'))],
             ]) : '') . '<table id="sc-jobs"><tr><th>Sito</th><th>Nome</th><th>Cosa</th><th>Quando</th><th>Ultima</th><th>Stato</th><th></th></tr>' . $rows . '</table>
-<p class="muted">Gli orari sono quelli del server. Se il server era spento all\'orario previsto, lo script parte una volta sola alla riaccensione.</p></section>' . ($running ? sc_reload() : ''));
+<p class="muted">Gli orari sono quelli del server. Se il server era spento all\'orario previsto, lo script parte una volta sola alla riaccensione.</p></section>' . $new . ($running ? sc_reload() : ''));
         },
 
         'GET /schedules/job' => function () {

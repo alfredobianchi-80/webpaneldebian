@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 31/12/2026 - pannello versione **0.19.0**
+Ultimo aggiornamento: 31/12/2026 - pannello versione **0.19.1**
 
 ---
 
@@ -87,7 +87,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → 0.18.0 → 0.18.1 → **0.19.0**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → 0.18.0 → 0.18.1 → 0.19.0 → **0.19.1** (indicata dall'utente).
 
 ## 6. Decisioni per area
 
@@ -379,6 +379,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   - Pacchetti: simulazione di `apt-get dist-upgrade` sugli elenchi già scaricati, senza collegarsi; risultato conservato in
     `/run/server-setup-updates` finché non cambiano elenchi o pacchetti. Il pannello non installa aggiornamenti.
   - L'ora è quella del server, con il suo fuso, e avanza nella pagina; indica se è sincronizzata.
+- Avvisi di schedulazioni e backup non riusciti all'inizio della pagina, prima delle informazioni sul server (dalla 0.19.1).
 
 ### Interfaccia
 - Barra del menu sempre visibile in alto.
@@ -470,3 +471,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.18.0 | Aggiornamento da file zip: confronto con la versione installata (uguale, più vecchia, più recente) con avvisi e pulsanti adatti; zip senza numero di versione rifiutato. Corretto il falso avviso «non conosce i diritti limitati» che poteva comparire mentre l'aggiornamento era in corso |
 | 0.18.1 | Corretto l'elenco dei siti: con nomi lunghi (database, dominio, alias, destinazione) la tabella usciva dal riquadro e «apri» finiva fuori schermo. I nomi ora vanno a capo e, se non basta, la tabella scorre nel riquadro |
 | 0.19.0 | Schedulazione: script PHP dei siti (con utente, versione e limiti di PHP del sito) e script generali (comandi o indirizzi web, con l'utente senza privilegi `server-tasks` o come root). Periodicità a minuti, ore, giorni, settimana e mese, «Esegui ora», interruzione, durata massima, registro con output, riquadro nella scheda del sito, avviso in Stato. Nuovi `schedule-admin.sh`, `lib/schedule.sh`, `lib/when.sh`, servizio e timer `server-schedule` |
+| 0.19.1 | Stato: le schedulazioni terminate in errore sono segnalate all'inizio della pagina, con nome, sito e collegamento all'esecuzione; lì anche l'avviso dei backup. Schedulazione: la sezione per creare una nuova pianificazione è sotto l'elenco |

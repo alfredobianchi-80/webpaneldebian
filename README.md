@@ -203,7 +203,7 @@ Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/REA
 
 ## Stato del progetto
 
-Versione attuale: **0.19.0** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+Versione attuale: **0.19.1** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
 antivirus, webmail e ripristino dei backup dal pannello.
 
 ## Licenza
