@@ -108,29 +108,7 @@ local_path() {
 }
 
 # ---------- Pianificazione ---------------------------------------------------
-# Data e ora locali -> secondi. Un'ora che non esiste (cambio dell'ora legale) vale un'ora dopo
-_epoch() { date -d "$1 $2" +%s 2>/dev/null || date -d "$1 $(printf '%02d' $(( (10#${2%:*} + 1) % 24 ))):${2#*:}" +%s; }
-# next_run <hours|daily> <ogni> <HH:MM> <adesso>: secondi della prossima esecuzione
-next_run() {
-  local sched="$1" every="$2" at="$3" now="$4" d day noon h m t anchor
-  h=$((10#${at%:*})); m="${at#*:}"
-  if [[ $sched == hours && $((24 % every)) -ne 0 ]]; then
-    # Intervallo che non divide il giorno: si conta da un'origine fissa, all'ora indicata
-    anchor="$(_epoch 2026-01-01 "$at")"
-    if [[ $anchor -gt $now ]]; then echo "$anchor"; else echo $((anchor + ((now - anchor) / (every * 3600) + 1) * every * 3600)); fi
-    return
-  fi
-  if [[ $sched == daily ]]; then every=24; fi
-  # Da mezzogiorno a mezzogiorno: il cambio dell'ora non fa saltare un giorno
-  noon="$(date -d "$(date -d "@$now" +%F) 12:00" +%s)"
-  for d in 0 1 2; do
-    day="$(date -d "@$((noon + d * 86400))" +%F)"
-    for ((t = h % every; t < 24; t += every)); do
-      anchor="$(_epoch "$day" "$(printf '%02d:%s' "$t" "$m")")"
-      if [[ $anchor -gt $now ]]; then echo "$anchor"; return; fi
-    done
-  done
-}
+# Il calcolo degli orari (next_run) è in lib/when.sh
 job_reschedule() {
   local s e a n=NULL
   IFS="$SEP" read -r s e a < <(sqls "SELECT sched, every, at FROM jobs WHERE id=$1")

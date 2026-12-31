@@ -300,6 +300,11 @@ case "$ACTION" in
       bash "$BASE/ftp-admin.sh" site-del "$FQDN" || warn "Account FTP del sito non eliminati"
     fi
 
+    # Pianificazioni del sito, prima dei file e dell'utente: ferma anche quelle in corso
+    if [[ -f /var/lib/server-schedule/schedule.sqlite ]]; then
+      bash "$BASE/schedule-admin.sh" site-del "$FQDN" || warn "Pianificazioni del sito non eliminate"
+    fi
+
     if [[ $DELETE_FILES == yes ]]; then
       rm -rf "${SITE_DIR:?}"
       ok "File eliminati: $SITE_DIR"

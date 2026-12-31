@@ -89,6 +89,12 @@ e autorizzazioni. Il pannello si aggiorna da un file zip, dopo aver confrontato 
 Balancer e FailOver controllano periodicamente i server collegati; per tutti i proxy si può indicare una pagina di controllo.
 Con le regole si riscrivono i percorsi o si reindirizzano i visitatori. Opzioni ed esempi sono in [Tipi di sito e proxy](source/README.md#tipi-di-sito-e-proxy).
 
+## Schedulazione
+
+Esegue a orari fissi i file PHP di un sito, con lo stesso utente e gli stessi limiti del sito, e script generali: comandi o indirizzi web da
+chiamare. Ogni X minuti od ore, ogni giorno, in alcuni giorni della settimana o una volta al mese. Il registro conserva esito e output di ogni
+esecuzione; se una non riesce, l'avviso compare nella pagina Stato. Dettagli in [Schedulazione](source/README.md#schedulazione).
+
 ## Backup
 
 Si fanno copie di siti, database, app Docker (volumi compresi) e zone DNS. Ogni elemento può avere più backup, ognuno con
@@ -197,8 +203,8 @@ Per aggiungere una sezione al pannello vedi [Aggiungere una funzione](source/REA
 
 ## Stato del progetto
 
-Versione attuale: **0.18.1** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
-antivirus, webmail e ripristino dei backup dal pannello; la voce «Schedulazione» del menu è un segnaposto.
+Versione attuale: **0.19.0** ([`source/panel/VERSION`](source/panel/VERSION)). Gli script sono stati provati in container Debian 12 (bookworm) e 13 (trixie) con systemd. Non sono ancora inclusi antispam,
+antivirus, webmail e ripristino dei backup dal pannello.
 
 ## Licenza
 

@@ -79,8 +79,8 @@ if is_yes "$PANEL_MFA"; then clock_check; fi
 step "Pannello 2/6 Script e comando privilegiato"
 # -----------------------------------------------------------------------------
 # bubblewrap e acl servono al file manager (file-admin.sh); bzip2, xz-utils e zstd ai suoi archivi
-# lftp e sqlite3 servono ai backup (backup-admin.sh); qrencode crea il codice QR per le app di autenticazione
-apt_install sudo openssl zip unzip bubblewrap acl qrencode gzip bzip2 xz-utils zstd lftp sqlite3 "php$PHP_VER-sqlite3"
+# lftp e sqlite3 servono ai backup (backup-admin.sh), sqlite3 e curl alla schedulazione (schedule-admin.sh); qrencode crea il codice QR per le app di autenticazione
+apt_install sudo openssl zip unzip bubblewrap acl qrencode gzip bzip2 xz-utils zstd lftp sqlite3 curl "php$PHP_VER-sqlite3"
 # Un backup in corso usa gli script che stanno per essere sostituiti
 if [[ -f "$SETUP_DIR/backup-admin.sh" ]] && bash "$SETUP_DIR/backup-admin.sh" busy; then
   die "È in corso un backup: rilancia install-panel.sh quando è finito (pagina Backups del pannello)"
@@ -279,9 +279,37 @@ AccuracySec=5s
 [Install]
 WantedBy=timers.target
 CONF
-install -d -m 700 /var/lib/server-backup /var/backups/pannello
+# Schedulazione: ogni minuto avvia gli script pianificati, ognuno in un servizio proprio. Vedi schedule-admin.sh
+cat >/etc/systemd/system/server-schedule.service <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: avvio degli script pianificati
+After=network-online.target mariadb.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $SETUP_DIR/schedule-admin.sh tick
+CONF
+cat >/etc/systemd/system/server-schedule.timer <<CONF
+# Generato da install-panel.sh
+[Unit]
+Description=Server Panel: controllo ogni minuto degli script pianificati
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+CONF
+# Utente senza privilegi degli script generali: la sua cartella è quella di lavoro
+id server-tasks &>/dev/null || useradd --system --user-group --home-dir /var/lib/server-tasks --no-create-home --shell /usr/sbin/nologin server-tasks
+install -d -m 750 -o server-tasks -g server-tasks /var/lib/server-tasks
+install -d -m 700 /var/lib/server-backup /var/backups/pannello /var/lib/server-schedule
 systemctl daemon-reload
-systemctl enable --now server-panel-files-cleanup.timer server-backup.timer >/dev/null 2>&1
+systemctl enable --now server-panel-files-cleanup.timer server-backup.timer server-schedule.timer >/dev/null 2>&1
 systemctl enable server-panel >/dev/null 2>&1
 systemctl restart server-panel
 systemctl is-active --quiet server-panel || die "Il servizio server-panel non è partito: journalctl -u server-panel"

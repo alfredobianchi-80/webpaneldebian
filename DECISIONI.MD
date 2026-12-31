@@ -3,7 +3,7 @@
 Sintesi delle decisioni prese e delle informazioni utili per riprendere il progetto.
 Questo file va aggiornato a ogni modifica.
 
-Ultimo aggiornamento: 30/12/2026 - pannello versione **0.18.1**
+Ultimo aggiornamento: 31/12/2026 - pannello versione **0.19.0**
 
 ---
 
@@ -38,6 +38,8 @@ Sul server:
 | `/etc/server-setup/panel-source` | cartella da cui aggiornare il pannello |
 | `/var/lib/server-backup` | impostazioni, credenziali delle destinazioni e registro dei backup (SQLite, solo root) |
 | `/var/backups/pannello` | destinazione locale predefinita dei backup |
+| `/var/lib/server-schedule` | pianificazioni e registro degli script (SQLite, solo root) |
+| `/var/lib/server-tasks` | cartella dell'utente `server-tasks`, che esegue gli script generali |
 | `/root/.server-setup-secrets` | password generate (mai mostrate a video) |
 | `/var/log/server-panel/job.log` | registro delle operazioni lunghe (aggiornamento, pacchetti) |
 
@@ -60,6 +62,7 @@ Sul server:
 | `dns-admin.sh` | zone e record |
 | `file-admin.sh` | file di siti, app Docker e percorsi FTP (file manager), in ambiente isolato |
 | `backup-admin.sh` | backup di siti, database, app Docker e zone DNS: destinazioni, pianificazione, coda, registro |
+| `schedule-admin.sh` | script pianificati dei siti e generali: orari, esecuzione, registro |
 | `panel-admin.sh` | utenti del pannello: autenticazione a due fattori, elenco dei diritti, nomina di un amministratore |
 | `sys-admin.sh` | aggiornamento pannello, moduli mancanti, installazione pacchetti |
 
@@ -84,7 +87,7 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
 
 - Mostrata nella barra del menu, letta da `panel/VERSION`.
 - Regola dell'utente: **+0.1 a ogni modifica**, salvo indicazione diversa.
-- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → 0.18.0 → **0.18.1**.
+- Storia: 0.4.0 (prima versione numerata) → 0.4.1 (indicata dall'utente) → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.9.1 → 0.9.2 → 0.9.3 → 0.10.0 → 0.10.1 → 0.10.2 → 0.11.0 → 0.11.1 → 0.11.2 → 0.11.3 → 0.12.0 → 0.13.0 → 0.14.0 → 0.14.1 → 0.15.0 → 0.15.1 → 0.15.2 → 0.15.3 → 0.15.4 → 0.15.5 → 0.15.6 → 0.15.7 (indicata dall'utente) → 0.16.0 → 0.17.0 → 0.18.0 → 0.18.1 → **0.19.0**.
 
 ## 6. Decisioni per area
 
@@ -350,6 +353,21 @@ Configurazione in `config/server.conf` (modello in `config/server.conf.example`)
   «Disattivati (n)» se ce ne sono ma nessuno è attivo (o l'elemento è sospeso), poi esito e data dell'ultima esecuzione fra tutti. Filtri
   «Backups» e «Ultimo backup», tranne nelle zone DNS, che non hanno filtri. La vede solo chi può aprire «Backup impostati».
 
+### Schedulazione (dalla 0.19.0)
+- Scelte dell'utente: per i siti solo file PHP; per gli script generali qualsiasi cosa; di norma non come root; solo periodicità semplici
+  (niente sintassi cron per ora); esito solo nel pannello, senza email.
+- `schedule-admin.sh` + `lib/schedule.sh`; dati in `/var/lib/server-schedule/schedule.sqlite` (tabelle `jobs`, `runs`), solo root perché
+  comandi e output possono contenere password. `next_run` è in `lib/when.sh`, in comune con i backup.
+- `server-schedule.timer` ogni minuto avvia `tick`. Ogni esecuzione è in un servizio proprio (`server-sched-<id>`, che scrive il registro) e il
+  comando in un altro (`server-sched-<id>-cmd`), con utente, durata massima e chiusura di tutti i processi rimasti. Il nome del servizio
+  impedisce due esecuzioni insieme dello stesso script. A differenza dei backup non c'è una coda: uno script lento non ferma gli altri.
+- Siti: utente del dominio, `php.ini` e `conf.d` di FPM (non quelli da riga di comando) e `php_admin_value` riletti dal pool a ogni esecuzione,
+  perché da riga di comando il pool non vale. Il file viene controllato con l'utente del sito, mai da root.
+- Generali: utente `server-tasks` senza privilegi e con `NoNewPrivileges`; `root` si può scegliere, con un avviso nel modulo. Gli indirizzi web mai come root.
+- Il comando passa sempre da un file in `/run/server-schedule`, non dagli argomenti di `systemd-run`, che interpreterebbe `$` e `%`.
+- Autorizzazione `schedules.manage` non assegnabile: equivale al controllo del server. Con `schedules.view` comandi, argomenti e output non si vedono.
+- L'aggiornamento del pannello non aspetta gli script in corso; durante l'aggiornamento non ne partono di nuovi.
+
 ### Pannello: regole per il codice (dalla 0.11.3)
 - Ogni nuova pagina o azione va dichiarata in `access`; i moduli scritti a mano si racchiudono in `only('/azione', ...)`.
 - `open_basedir` vieta al pannello di vedere `/usr/bin` e `/dev`: non controllare i programmi con `is_executable()` e in
@@ -409,7 +427,7 @@ caricamento dei file è attivo solo dalla 0.9.0.
 ## 10. Non ancora incluso
 
 - Backup: ripristino dal pannello, posta, certificati, configurazione del server, avvisi via email
-- Schedulazione: voce di menu presente dalla 0.15.4 con solo un avviso (modulo `schedules`)
+- Schedulazione: sintassi di cron, avvisi via email
 - Antispam / antivirus (es. Rspamd, ClamAV)
 - Webmail (es. Roundcube)
 
@@ -451,3 +469,4 @@ caricamento dei file è attivo solo dalla 0.9.0.
 | 0.17.0 | Porta dei siti al posto di 80 e 443, da un elenco di porte ammesse in Sistema → Apache: apertura e chiusura automatica in Apache e nel firewall, rinvio dalla porta 80, filtro «Porta» nell'elenco dei siti. Le app Docker non possono usare queste porte |
 | 0.18.0 | Aggiornamento da file zip: confronto con la versione installata (uguale, più vecchia, più recente) con avvisi e pulsanti adatti; zip senza numero di versione rifiutato. Corretto il falso avviso «non conosce i diritti limitati» che poteva comparire mentre l'aggiornamento era in corso |
 | 0.18.1 | Corretto l'elenco dei siti: con nomi lunghi (database, dominio, alias, destinazione) la tabella usciva dal riquadro e «apri» finiva fuori schermo. I nomi ora vanno a capo e, se non basta, la tabella scorre nel riquadro |
+| 0.19.0 | Schedulazione: script PHP dei siti (con utente, versione e limiti di PHP del sito) e script generali (comandi o indirizzi web, con l'utente senza privilegi `server-tasks` o come root). Periodicità a minuti, ore, giorni, settimana e mese, «Esegui ora», interruzione, durata massima, registro con output, riquadro nella scheda del sito, avviso in Stato. Nuovi `schedule-admin.sh`, `lib/schedule.sh`, `lib/when.sh`, servizio e timer `server-schedule` |

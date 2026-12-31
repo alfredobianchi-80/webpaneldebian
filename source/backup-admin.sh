@@ -53,6 +53,8 @@ source "$BASE/lib/common.sh"
 source "$BASE/lib/web.sh"
 require_root
 load_config
+# shellcheck source=lib/when.sh
+source "$BASE/lib/when.sh"
 # shellcheck source=lib/backup.sh
 source "$BASE/lib/backup.sh"
 

@@ -33,6 +33,7 @@ linux-server-setup/
 ├── dns-admin.sh              gestisce zone e record DNS
 ├── file-admin.sh             file di siti, app Docker e percorsi FTP (file manager del pannello)
 ├── backup-admin.sh           backup di siti, database, app Docker e zone DNS
+├── schedule-admin.sh         esecuzione pianificata di script dei siti e generali
 ├── panel-admin.sh            azzera l'app di autenticazione degli utenti del pannello
 ├── panel/                    pannello web (installato da 02-web-stack.sh)
 ├── config/server.conf.example
@@ -42,7 +43,9 @@ linux-server-setup/
     ├── proxy.sh              tipi di sito: server collegati, regole, stato
     ├── ports.sh              porte dei siti oltre a 80 e 443
     ├── mail.sh               funzioni DKIM e record DNS della posta
-    ├── backup.sh             funzioni dei backup (pianificazione, copie, destinazioni)
+    ├── backup.sh             funzioni dei backup (copie, destinazioni)
+    ├── schedule.sh           funzioni della schedulazione (esecuzione, registro)
+    ├── when.sh               calcolo degli orari di backup e schedulazione
     └── files-box.sh          operazioni sui file, eseguite nell'ambiente isolato
 ```
 
@@ -632,7 +635,7 @@ Funzioni:
 | Posta | domini con record DNS (DKIM incluso), protocolli attivi e soglie degli avvisi di casella quasi piena e piena, caselle con filtri (indirizzo, protocolli, occupato, quota, % della quota, stato) (crea, password, quota con spazio usato, attiva/disattiva, elimina), pagina della casella con protocolli esclusi e risponditore automatico (periodi, risposte per mittente), alias e catch-all |
 | File | file dei siti (`httpdocs`, e `logs` in sola lettura) e delle app Docker: navigazione, colonne ordinabili, filtri, apertura e modifica dei file di testo, download (più elementi o cartelle in zip), decompressione degli archivi, caricamento anche di più file con estrazione degli zip, spostamento, rinomina, nuova cartella, eliminazione |
 | Backups | registro delle esecuzioni con filtri, backup impostati, destinazioni (cartella locale, FTP, FTPS); i backup si creano anche dalla scheda di ogni sito, database, app Docker e zona. Vedi «Backup» |
-| Schedulazione | non ancora disponibile: la pagina è solo un segnaposto |
+| Schedulazione | script PHP dei siti e script generali (comandi o indirizzi web) a orari fissi, con filtri, «Esegui ora», interruzione, attiva/disattiva; registro delle esecuzioni con output; gli script di un sito si gestiscono anche dalla sua scheda. Vedi «Schedulazione» |
 | Sistema | quattro schede. **Aggiornamenti**: aggiornamento del pannello dalla cartella di origine o da un file zip caricato (con riepilogo, copia di sicurezza e rilancio degli script cambiati) (rilancia `panel/install-panel.sh`, con avanzamento a schermo). **Dashboard**: database di sistema con dimensione e tabelle; moduli PHP/Apache mancanti di tutti i siti, con i siti che li richiedono, attivazione dei moduli presenti e installazione dei pacchetti (`phpX.Y-...`, `libapache2-mod-...`). **Apache**: elenco dei moduli da attivare o disattivare, porte ammesse per i siti, parametri PHP per versione. **Utenti pannello**: utenti, gruppi e autorizzazioni, scheda di ogni utente con app di autenticazione, codici di recupero e IP senza codice, registro delle ultime operazioni |
 
 Come è fatto:
@@ -641,7 +644,7 @@ Come è fatto:
 - Gira con l'utente `panel` in un proprio servizio PHP-FPM (`server-panel`), separato da quello dei siti.
 - Non ha privilegi propri: ogni modifica passa da `/usr/local/sbin/server-panel-helper`, l'unico comando che
   l'utente `panel` può eseguire con sudo. L'helper controlla azione e argomenti e chiama gli stessi script
-  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`, `file-admin.sh`, `backup-admin.sh`) dalla copia in `/opt/server-setup`.
+  (`add-site.sh`, `site-ctl.sh`, `db-admin.sh`, `mail-admin.sh`, `ftp-admin.sh`, `docker-admin.sh`, `dns-admin.sh`, `file-admin.sh`, `backup-admin.sh`, `schedule-admin.sh`) dalla copia in `/opt/server-setup`.
   Se modifichi `config/server.conf`, rilancia `panel/install-panel.sh` per aggiornare quella copia.
 - La sezione FTP compare solo se `04-ftp-server.sh` è stato eseguito (lo script aggiorna anche il pannello),
   la sezione Posta solo dopo `03-mail-server.sh`, la sezione Docker solo dopo `05-docker.sh`,
@@ -745,7 +748,7 @@ amministratori.
 | Gestire i servizi | i pulsanti dei servizi nella pagina Stato |
 | Creare account FTP temporanei | pagina *FTP temporanei*: account con la sola cartella `/srv/ftp/temporanei/<nome account>` (creata se manca), scadenza obbligatoria entro 7 giorni (`FTP_TEMP_MAX_DAYS` in `config/server.conf`), prorogabile di altri 7 una volta sola e solo da 2 giorni prima a 3 giorni dopo la scadenza (più tardi lo riattiva solo un amministratore, con una nuova scadenza), eliminazione 5 giorni dopo la scadenza; i file restano. Ognuno vede solo gli account creati da lui: può prorogarli, cambiarne la password ed eliminarli |
 | Gestire i risponditori | pagina *Risponditori*: periodi e testi delle risposte automatiche di tutte le caselle |
-| Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose e contenuto dei file |
+| Vedere tutte le pagine | sola lettura di tutte le sezioni, tranne *Utenti pannello*. Non mostra credenziali dei database, certificati, file compose, contenuto dei file, comandi pianificati e il loro output |
 
 - Il gruppo **Amministratori** può fare tutto: non si modifica né si elimina, e deve restare almeno un amministratore.
   Con l'aggiornamento alla 0.12.0 gli utenti esistenti ne fanno parte. Il gruppo **Sola lettura** è già pronto.
@@ -869,6 +872,35 @@ pdnsutil load-zone esempio.it esempio.it.zone
 
 Con le chiavi DNSSEC nella copia, esegui anche i comandi scritti in `chiavi-dnssec/LEGGIMI.txt`, dalla cartella `chiavi-dnssec`: il record DS
 resta quello di prima. Senza chiavi, riattiva DNSSEC dal pannello e comunica il nuovo record DS al registrar.
+
+## Schedulazione
+
+Esegue script a orari fissi, dalla pagina *Schedulazione* o, per un sito, dalla sua scheda (riquadro «Script pianificati»).
+Solo gli amministratori creano, modificano ed eseguono; chi ha la sola lettura vede elenco e registro, senza comandi né output.
+
+| | Script di un sito | Script generale |
+|---|---|---|
+| Che cosa | un file PHP dentro `httpdocs`, con eventuali argomenti | comandi bash, anche su più righe (quindi qualsiasi file già sul server), oppure un indirizzo web da chiamare |
+| Utente | quello del sito (`w_<dominio>`), lo stesso del PHP del sito | `server-tasks`, senza privilegi; `root` solo se scelto |
+| Cartella di lavoro | quella del file | `/var/lib/server-tasks` (`/root` per root) |
+
+- **Quando**: ogni X minuti (divisori di 60), ogni X ore, ogni giorno, in alcuni giorni della settimana, un giorno del mese (nei mesi più
+  corti l'ultimo), oppure solo a mano con «Esegui ora». Vale l'ora del server. Se era spento, lo script parte una volta sola alla riaccensione.
+- **Script dei siti**: versione, estensioni e parametri di PHP sono quelli del sito, compresi i limiti alle cartelle (`open_basedir`) e le
+  funzioni disattivate (`exec`, `proc_open`...). Cambiando la versione PHP del sito cambia anche quella degli script. I programmi che ne lanciano
+  altri, come `artisan schedule:run` di Laravel con comandi in processi separati, possono quindi non funzionare.
+- Un file in `httpdocs` si può aprire anche dal browser. Se non deve succedere, comincialo con `if (PHP_SAPI !== 'cli') exit;`.
+- **Durata massima**: 60 minuti se non la cambi, fino a 1440. Alla scadenza lo script viene fermato con tutti i processi che ha avviato.
+  Anche quelli lasciati in background si chiudono alla fine dello script.
+- Script diversi possono girare insieme; lo stesso script no: finché è in corso i suoi orari vengono saltati, e il registro dice quanti.
+- **Esito**: riuscito se lo script termina con codice 0; un indirizzo web se risponde senza errori HTTP. Il registro conserva l'output (i
+  primi e gli ultimi 32 KB), per le ultime 200 esecuzioni di ogni pianificazione e per 90 giorni. Se l'ultima esecuzione di una
+  pianificazione attiva non è riuscita, l'avviso compare in *Stato*. Non vengono inviate email.
+- Gli script di un sito sospeso non partono. Eliminando il sito si eliminano anche le sue pianificazioni.
+- Uno script eseguito come `root` ha il controllo del server: se richiama un file, solo root deve poterlo modificare.
+
+Impostazioni e registro sono in `/var/lib/server-schedule` (solo root). Il servizio è `server-schedule`, avviato ogni minuto dal suo timer; ogni
+esecuzione ha un servizio proprio, `server-sched-<id>`. Da riga di comando: `sudo /opt/server-setup/schedule-admin.sh`.
 
 ## Non ancora incluso
 
